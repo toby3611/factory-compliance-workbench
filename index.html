@@ -1876,9 +1876,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-11-27a';
+const APP_VER='2026-12-02a';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-11-1061';
+const BUILD_TAG='26-12-1062';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -3330,7 +3330,7 @@ function renderModuleTableHTML(){
         const tier=dDone===dTot?'full':dDone>=1?'mid':'zero';
         const isDrillOn=openDrillTasks.has(String(t.id));
         const safeClick=`try{event.stopPropagation();toggleDrillRow('${t.id}')}catch(e){console.error('[drill]',e);alert('页面 JS 未更新，请 Ctrl+F5 强刷到最新版');}`;
-        const dTip=isTrainingLedger(t)?'点击展开 / 折叠「12 个月培训记录台账」：培训通知→现场培训→培训记录→完成确认':`点击展开 / 折叠「${dTot} 次演习台账」：演习通知→现场演习→演习记录→完成确认`;
+        const dTip=isChemDeptLedger(t)?'点击展开 / 折叠「5 部门 × 2 次培训台账」：各部门每次独立勾选并填完成时间':isTrainingLedger(t)?'点击展开 / 折叠「12 个月培训记录台账」：培训通知→现场培训→培训记录→完成确认':`点击展开 / 折叠「${dTot} 次演习台账」：演习通知→现场演习→演习记录→完成确认`;
         return `<td class="td-drill"><button class="drill-btn drill-tier-${tier} ${isDrillOn?'on':''}" data-task-id="${t.id}" onclick="${safeClick}" title="${dTip}"><span class="arr">▸</span> 培训进度 <span class="drill-ct">${dDone}/${dTot}</span></button></td>`;
       }
       if(k==='check'){
@@ -6495,10 +6495,49 @@ function isTrainingLedger(t){
   return String(t.workDetail||t.title||'').indexOf('仓库安全培训')>=0;
 }
 function isExerciseLedger(t){return !!(t&&String(t.cat)==='5'&&!isTrainingLedger(t));}
+/* 化学品应急演习专用（1062）：5 部门 × 2 次台账，独立于 trainingRows / drillPhases。
+   只认 id=26 或名称精确等于「化学品应急演习」，其他 cat=5 演习一律走原次数台账。*/
+const CHEM_DEPTS=['仓库','浆染','后整','品控','污水'];
+function isChemDeptLedger(t){
+  if(!t||String(t.cat)!=='5')return false;
+  if(String(t.id)==='26')return true;
+  return String(t.workDetail||t.title||'').trim()==='化学品应急演习';
+}
+function ensureChemRows(t){
+  if(!t||typeof t!=='object')return [];
+  if(!Array.isArray(t.chemRows))t.chemRows=[];
+  CHEM_DEPTS.forEach(function(name,i){
+    if(!t.chemRows[i]||typeof t.chemRows[i]!=='object')t.chemRows[i]={dept:name,times:[]};
+    const r=t.chemRows[i];
+    r.dept=name;
+    if(!Array.isArray(r.times))r.times=[];
+    for(let k=0;k<2;k++){
+      if(!r.times[k]||typeof r.times[k]!=='object')r.times[k]={done:false,date:''};
+      if(typeof r.times[k].done!=='boolean')r.times[k].done=!!r.times[k].done;
+      if(typeof r.times[k].date!=='string')r.times[k].date='';
+    }
+    if(r.times.length>2)r.times.length=2;
+  });
+  if(t.chemRows.length>CHEM_DEPTS.length)t.chemRows.length=CHEM_DEPTS.length;
+  return t.chemRows;
+}
+/* 进度：仅「勾选 + 填了日期」的格子计入，共 10 格 */
+function chemCount(t){
+  if(!t||!Array.isArray(t.chemRows))return 0;
+  let n=0;
+  t.chemRows.forEach(function(r){
+    if(!r||!Array.isArray(r.times))return;
+    r.times.forEach(function(c){
+      if(c&&c.done&&String(c.date||'').trim())n++;
+    });
+  });
+  return n;
+}
 /* 行数解析：plan「1年4次/1年2次」→ 4/2；无次数 → 1；仓库安全培训固定 12。
    跨源字段一律字符串比较，plan 可能是数组或字符串。*/
 function drillRowCount(t){
   if(!t)return 1;
+  if(isChemDeptLedger(t))return CHEM_DEPTS.length*2;
   if(isTrainingLedger(t))return 12;
   const raw=Array.isArray(t.plan)?t.plan.join(' '):String(t.plan||'');
   const m=raw.match(/1\s*年\s*(\d+)\s*次/)||raw.match(/(\d+)\s*次/);
@@ -6526,6 +6565,7 @@ function migrateDrillToRows(t){
 }
 function ensureTrainingRows(t){
   if(!t||typeof t!=='object')return [];
+  if(isChemDeptLedger(t)){ensureChemRows(t);return [];}  /* 1062：化学品走部门台账，不建次数台账 */
   if(!Array.isArray(t.trainingRows))t.trainingRows=[];
   const N=drillRowCount(t);
   for(let i=0;i<N;i++){
@@ -6543,6 +6583,7 @@ function ensureTrainingRows(t){
   return t.trainingRows;
 }
 function trainingCount(t){
+  if(isChemDeptLedger(t))return chemCount(t);  /* 1062：化学品按 10 格算 */
   /* 仅统计、不初始化：浏览列表绝不写数据。
      老 4 阶段全 done 且台账尚未建立时，纯计算虚拟折算为「第 1 次已确认」=1，
      避免上线瞬间按钮从 4/4 突变 0/4 被误判为数据丢失；展开时由 ensureTrainingRows 真实迁移。*/
@@ -6555,6 +6596,7 @@ function trainingCount(t){
   return 0;
 }
 function renderTrainingLedger(t){
+  if(isChemDeptLedger(t))return renderChemLedger(t);  /* 1062：化学品部门台账（无照片区） */
   const rows=ensureTrainingRows(t);
   const trn=isTrainingLedger(t);
   const N=rows.length;
@@ -6589,6 +6631,7 @@ function renderTrainingLedger(t){
   </div>`;
 }
 function renderTrainingSummary(t){
+  if(isChemDeptLedger(t))return renderChemSummary(t);
   const rows=ensureTrainingRows(t);
   const trn=isTrainingLedger(t);
   const N=rows.length||1;
@@ -6619,6 +6662,58 @@ function trainingDate(taskId,idx,key,val){
   const rows=ensureTrainingRows(t);
   if(!rows[idx]||!rows[idx][key])return;
   rows[idx][key].date=val||'';
+}
+/* ============ 化学品应急演习 · 5 部门 × 2 次台账（1062）============ */
+function renderChemLedger(t){
+  const rows=ensureChemRows(t);
+  const tip='<b>5 部门 × 2 次培训台账</b> · 仓库 / 浆染 / 后整 / 品控 / 污水，各部门一年各做 2 次，每次独立勾选并填完成时间；共 10 个格子，每格勾选 + 填时间即计入进度。改完请点右下「保存演习记录」。';
+  const th='<th>部门</th><th>第 1 次</th><th class="trn-cf">第 2 次</th>';
+  const body=rows.map((r,i)=>{
+    const cells=[0,1].map(k=>{
+      const c=r.times[k];
+      const cls=`trn-td ${c.done?'done':''} ${k===1?'trn-cf-td':''}`;
+      return `<td class="${cls}" id="chem-td-${t.id}-${i}-${k}"><div class="trn-cell">
+        <input type="checkbox" ${c.done?'checked':''} title="第 ${k+1} 次 已完成"
+               onchange="chemToggle('${t.id}',${i},${k},this.checked)" onclick="event.stopPropagation()">
+        <input type="date" value="${esc(c.date||'')}" title="完成时间"
+               onchange="chemDate('${t.id}',${i},${k},this.value)" onclick="event.stopPropagation()">
+      </div></td>`;
+    }).join('');
+    return `<tr class="trn-row" id="chem-row-${t.id}-${i}"><td class="trn-m">${esc(r.dept)}</td>${cells}</tr>`;
+  }).join('');
+  return `<div class="trn-wrap">
+    <div class="trn-tip">${tip}</div>
+    <table class="trn-tbl"><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>
+  </div>`;
+}
+function renderChemSummary(t){
+  const done=chemCount(t), tot=CHEM_DEPTS.length*2;
+  const pct=Math.round(done*100/tot);
+  const cls=done===tot?'full':'';
+  return `<span>已确认 <b style="color:#16a34a">${done}</b> / ${tot} 格（5 部门 × 2 次，${pct}%）</span>
+    <span class="drill-progress-bar ${cls}"><i style="width:${pct}%"></i></span>`;
+}
+function chemToggle(taskId,di,ti,val){
+  const t=data.tasks.find(x=>String(x.id)===String(taskId));
+  if(!t)return;
+  const rows=ensureChemRows(t);
+  if(!rows[di]||!rows[di].times[ti])return;
+  rows[di].times[ti].done=!!val;
+  const td=document.getElementById(`chem-td-${taskId}-${di}-${ti}`);
+  if(td)td.classList.toggle('done',!!val);
+  const sum=document.getElementById('drill-summary-'+taskId);
+  if(sum)sum.innerHTML=renderChemSummary(t);
+  refreshDrillBtn(taskId);
+}
+function chemDate(taskId,di,ti,val){
+  const t=data.tasks.find(x=>String(x.id)===String(taskId));
+  if(!t)return;
+  const rows=ensureChemRows(t);
+  if(!rows[di]||!rows[di].times[ti])return;
+  rows[di].times[ti].date=val||'';
+  const sum=document.getElementById('drill-summary-'+taskId);
+  if(sum)sum.innerHTML=renderChemSummary(t);
+  refreshDrillBtn(taskId);
 }
 /* ============ 应急演习进度抽屉（cat=5 专用）============ */
 /* 设计原则：每条 cat=5 任务挂自己的 drillPhases 对象，
@@ -6701,7 +6796,7 @@ function renderDrillExpandInner(t){
   const trnMode=isTrainingLedger(t);
   ensureTrainingRows(t);
   const headIc=trnMode?'📚':'🚨';
-  const headSub=trnMode?'12 个月培训记录台账 · 行内展开':`${drillRowCount(t)} 次演习台账 · 行内展开`;
+  const headSub=isChemDeptLedger(t)?'5 部门 × 2 次培训台账 · 行内展开':trnMode?'12 个月培训记录台账 · 行内展开':`${drillRowCount(t)} 次演习台账 · 行内展开`;
   const headName=trnMode?'培训':'应急演习';
   const mainHTML=renderTrainingLedger(t);
   const sumHTML=renderTrainingSummary(t);
