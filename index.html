@@ -721,6 +721,9 @@ body:has(.mask:not(.hidden)) .fab-wrap{display:none}
 @media(max-width:768px){.trn-wrap{padding:8px}.trn-cell input[type=date]{width:88px;font-size:10px}.trn-tbl th{font-size:10.5px;padding:6px 3px}}
 /* 1063 化学品部门台账：两级表头 + 完成确认/完成时间分列（chem- 专属类，不影响培训台账 trn-*） */
 .chem-wrap .trn-tbl th{text-align:center;border-bottom:none;text-shadow:none;letter-spacing:normal;font-weight:600}
+/* 1063b 第一级表头显式上色：堵住 .mt-tbl th{background:transparent} + tr:hover 浅色泄漏导致的悬停变白 */
+.chem-wrap .trn-tbl th.chem-grp{background:#1e293b}
+.chem-wrap .trn-tbl th.chem-grp.trn-cf{background:#166534}
 .chem-wrap th.chem-sub{font-weight:500}
 .chem-wrap th.chem-sub1{background:#334155}
 .chem-wrap th.chem-sub2{background:#15803d}
@@ -6684,7 +6687,7 @@ function trainingDate(taskId,idx,key,val){
 function renderChemLedger(t){
   const rows=ensureChemRows(t);
   const tip='<b>5 部门 × 2 次培训台账</b> · 仓库 / 浆染 / 后整 / 品控 / 污水，各部门一年各做 2 次，每次独立勾选并填完成时间；共 10 个格子，每格勾选 + 填时间即计入进度。改完请点右下「保存演习记录」。';
-  const th='<thead><tr><th rowspan="2">部门</th><th colspan="2">第 1 次</th><th colspan="2" class="trn-cf">第 2 次</th></tr>'+
+  const th='<thead><tr><th rowspan="2" class="chem-grp">部门</th><th colspan="2" class="chem-grp">第 1 次</th><th colspan="2" class="chem-grp trn-cf">第 2 次</th></tr>'+
     '<tr><th class="chem-sub chem-sub1">完成确认</th><th class="chem-sub chem-sub1">完成时间</th><th class="chem-sub chem-sub2">完成确认</th><th class="chem-sub chem-sub2">完成时间</th></tr></thead>';
   const body=rows.map((r,i)=>{
     const cells=[0,1].map(k=>{
