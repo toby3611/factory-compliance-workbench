@@ -1896,9 +1896,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-02b';
+const APP_VER='2026-12-07a';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1063';
+const BUILD_TAG='26-12-1064';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2292,10 +2292,12 @@ function renderCards(){
 
 /* ============ 周期任务感知（首页/F 聚合共用）============ */
 // 周期任务 sub 集合：这些任务的 due 字段是历史日期，不该进"今日待办"或"真·待办"
+// 1064：补「品牌系统/Higg上报/客户项目」——cat3数据上传、cat10客户项目均为周期任务，
+//        monthly 全 done、due 残留旧历史日期，此前漏进 PERIOD_SUBS 被误报逾期。
 const PERIOD_SUBS=new Set(['ISO体系','可持续认证','客户平台验证',
   '消防演习','应急演习','废水检测','仪器校准','人员检测',
   '社会责任','环境','质量','每周检查','季度检查',
-  '会员续费','系统账户']);
+  '会员续费','系统账户','品牌系统','Higg上报','客户项目']);
 // 从 monthly[12] 数组里挑第一个 >今天 的有效日期作为 effective due
 // 解决 seed 静态 due 永远过期、所有周期任务都标「已逾期」的 bug
 function effectiveDue(t){
