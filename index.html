@@ -1921,9 +1921,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-11a';
+const APP_VER='2026-12-11b';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1066';
+const BUILD_TAG='26-12-1067';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -7392,8 +7392,29 @@ function findTask(id){return (data.tasks||[]).find(x=>x.id==id)}
 function findPhaseSrc(id){
   return findAuth(id) || findTask(id);
 }
+/* 1067 实施计划 ↔ 任务完成开关双向同步：
+   认证类（auths）实施计划所有项完成 → 自动勾 task.done；取消任一项 → 自动取消完成。
+   只管认证类，验厂类（phases 挂 tasks 上）不动；无实施计划的不碰。返回 true 表示有变化需落盘。 */
+function syncAuthTaskDone(id){
+  const auth=findAuth(id); if(!auth) return false;
+  const task=findTask(id); if(!task) return false;
+  const items=(auth.phases||[]).flatMap(p=>p.items||[]);
+  if(!items.length) return false;
+  const allDone=items.every(i=>!!i.done);
+  if(!!task.done===allDone) return false;
+  task.done=allDone;
+  return true;
+}
+// 启动幂等补同步：历史遗留「计划满但没勾完成」的认证类，打开页面即自动补齐
+function syncAllAuthTaskDone(){
+  let changed=false;
+  (data.auths||[]).forEach(a=>{ if(syncAuthTaskDone(a.id)) changed=true; });
+  if(changed) saveData();
+  return changed;
+}
 // 刷新当前所在列表（认证台账 或 任务子模块）
 function refreshPhaseContext(id){
+  if(syncAuthTaskDone(id)) saveData();   // 1067：实施计划全满勾完成/取消即取消（saveData 700ms 防抖，多入口只推一次）
   if(findAuth(id)) refreshAuthTbody();
   if(findTask(id) && currentSubCat) renderSubModule();
 }
@@ -8626,6 +8647,7 @@ async function _wbBoot(){
   if(getSession()){
     ensureRatingTasks();
     ensureDailyTasks();
+    syncAllAuthTaskDone();   // 1067：启动幂等补齐「实施计划已满但未勾完成」的认证任务开关
     hideLoginGate();
     renderAll();
   }else{
