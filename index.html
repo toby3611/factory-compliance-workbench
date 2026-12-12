@@ -1885,19 +1885,39 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 <div class="mask hidden" id="syncMask">
   <div class="modal">
     <h3>云端同步设置</h3>
-    <p>数据保存在你的私有云端（GitHub Gist），换电脑 / 手机打开同一链接即可同步，无需拷贝文件。<br>① 在 github.com → Settings → Developer settings → Personal access tokens 生成一个带 <b>gist</b> 权限的 Token；<br>② 粘贴到下方。留空 Gist ID 会自动新建私有 Gist。</p>
+    <p>数据保存在你的私有云端，换电脑 / 手机打开即可同步。<b>推荐「安全代理」模式</b>：GitHub Token 藏在 Cloudflare 服务端，网址和二维码里只带一个可随时更换的口令，更安全。</p>
     <div class="field">
-      <label>GitHub Token（必填，仅存你本地/链接里）</label>
-      <input id="syncToken" type="password" placeholder="ghp_..." style="width:100%">
+      <label>连接模式</label>
+      <select id="syncMode" onchange="toggleSyncMode()" style="width:100%">
+        <option value="proxy">安全代理（推荐 · Cloudflare Worker）</option>
+        <option value="direct">直连 GitHub（旧方式 · 需 GitHub Token）</option>
+      </select>
     </div>
-    <div class="field">
-      <label>Gist ID（留空=自动新建私有 Gist）</label>
-      <input id="syncGist" placeholder="如 a1b2c3d4e5f6..." style="width:100%">
+    <div id="proxyFields">
+      <div class="field">
+        <label>访问口令（必填，即 Cloudflare 里设的 PASSCODE）</label>
+        <input id="syncPasscode" type="password" placeholder="如 BJFZ2026" style="width:100%">
+        <p style="margin:4px 0 0;font-size:11px;color:var(--muted)">每台设备首次连接输一次，之后存本地自动用。忘了可在 Cloudflare 后台改 PASSCODE。</p>
+      </div>
+      <div class="field">
+        <label>Worker 地址（部署后填入，或由同步链接自动带入）</label>
+        <input id="syncWorkerUrl" placeholder="https://workbench-proxy.你的账号.workers.dev" style="width:100%">
+      </div>
     </div>
-    <div class="field">
-      <label>文件上传 Token（可选，public_repo 权限）</label>
-      <input id="syncUploadToken" type="password" placeholder="ghp_... 留空则附件仍内嵌 Gist（约 1MB 上限）" style="width:100%">
-      <p style="margin:4px 0 0;font-size:11px;color:var(--muted)">配置后，知识库/证书附件改为存到本仓库 <code>files/</code> 目录，容量从 1MB 提升到单文件几十 MB。注意：公开仓库里的文件任何人凭链接都能下载。</p>
+    <div id="directFields" style="display:none">
+      <div class="field">
+        <label>GitHub Token（直连模式必填，带 gist 权限）</label>
+        <input id="syncToken" type="password" placeholder="ghp_..." style="width:100%">
+      </div>
+      <div class="field">
+        <label>Gist ID（留空=自动新建私有 Gist）</label>
+        <input id="syncGist" placeholder="如 a1b2c3d4e5f6..." style="width:100%">
+      </div>
+      <div class="field">
+        <label>文件上传 Token（可选，public_repo 权限）</label>
+        <input id="syncUploadToken" type="password" placeholder="ghp_... 留空则附件仍内嵌 Gist（约 1MB 上限）" style="width:100%">
+        <p style="margin:4px 0 0;font-size:11px;color:var(--muted)">配置后，知识库/证书附件改为存到本仓库 <code>files/</code> 目录，容量从 1MB 提升到单文件几十 MB。注意：公开仓库里的文件任何人凭链接都能下载。</p>
+      </div>
     </div>
     <div class="row">
       <button class="btn primary" style="flex:1" onclick="saveSync()">保存并连接</button>
@@ -1905,7 +1925,7 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
     </div>
     <div id="syncErr" class="err"></div>
     <div id="syncActions" style="margin-top:14px;display:none;border-top:1px solid var(--line);padding-top:12px">
-      <p style="margin-bottom:8px;font-size:12px;color:var(--muted)">已连接云端。换设备时复制下面的同步链接（含令牌），在新电脑/手机浏览器打开即自动配置：</p>
+      <p id="syncLinkHint" style="margin-bottom:8px;font-size:12px;color:var(--muted)">已连接云端。换设备时复制下面的链接，在新电脑/手机浏览器打开即可：</p>
       <div class="row">
         <input id="syncLink" readonly style="flex:1;font-size:12px">
         <button class="btn sm" onclick="copySyncLink()">复制</button>
@@ -1921,9 +1941,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-11b';
+const APP_VER='2026-12-12c';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1067';
+const BUILD_TAG='26-12-1068';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2158,8 +2178,11 @@ const SYNC_BAK_KEY="wb_factory_sync_bak_v1"; /* 同步配置备份键：主 key 
 const DEFAULT_GIST_ID="82d676cebdc3922bf649385bb1b6ed0b"; /* 固定云端 Gist（私有），配置丢失时自动回填 */
 const DEFAULT_GIST_DESC="工厂合规工作台 云端数据";
 const GIST_FILE="workbench.json";
+const DEFAULT_WORKER_URL=""; /* 1068 代理模式：部署 Worker 后填入 workers.dev 地址；留空则需手动在同步面板填写 */
 let data;
-let sync={enabled:false,gistId:null,token:null};
+/* 1068 双模式：mode='proxy' 走 Cloudflare Worker（token 藏服务端，网址无明文）；
+   mode 缺失/'direct' 走原 GitHub 直连——老用户 localStorage 无 mode 字段，自动沿用直连，零影响。 */
+let sync={enabled:false,mode:'direct',workerUrl:'',passcode:'',gistId:null,token:null};
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function fmtDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -2174,25 +2197,36 @@ function setStatus(kind){
 /* 同步配置双写：主 key + 备份 key 同时落盘，任一存活即可自动恢复云端 */
 function _bakSync(){try{localStorage.setItem(SYNC_KEY,JSON.stringify(sync));localStorage.setItem(SYNC_BAK_KEY,JSON.stringify(sync));}catch(e){}}
 function loadSyncCfg(){
-  /* 根治(1060)：URL 同步链接里的 token 优先于本地配置——换 token 后打开一次链接，
-     两台设备都自动以链接为准更新，无需手动进面板粘贴。history 清 hash 后新 token 已落地 localStorage，
-     以后刷新走主 key 即为新 token；日常打开不带 hash 的固定网址仍走本地配置，互不影响。 */
-  const h=location.hash.match(/gist=([^&]+)&t=([^&]+)/);
-  if(h){
-    /* 链接只带 gist + token，保留本地已有的 uploadToken 避免被覆盖丢失 */
+  /* 1068 代理模式链接：#p=<口令>&w=<Worker地址> —— 网址只带口令和代理地址，绝无 GitHub token。
+     口令是低敏感、可随时更换的凭据；即使链接外泄，改一次口令即全部失效。 */
+  const pm=location.hash.match(/p=([^&]+)/);
+  if(pm){
+    const wm=location.hash.match(/w=([^&]+)/);
+    const pass=decodeURIComponent(pm[1]);
+    const worker=wm?decodeURIComponent(wm[1]):DEFAULT_WORKER_URL;
     let up='';
     try{const s=JSON.parse(localStorage.getItem(SYNC_KEY));if(s&&s.uploadToken)up=s.uploadToken;}catch(e){}
     if(!up){try{const b=JSON.parse(localStorage.getItem(SYNC_BAK_KEY));if(b&&b.uploadToken)up=b.uploadToken;}catch(e){}}
-    sync={enabled:true,gistId:h[1],token:decodeURIComponent(h[2]),uploadToken:up};
+    sync={enabled:true,mode:'proxy',workerUrl:worker,passcode:pass,gistId:DEFAULT_GIST_ID,uploadToken:up};
     _bakSync();
     history.replaceState(null,'',location.pathname+location.search);
     return;
   }
-  try{const s=JSON.parse(localStorage.getItem(SYNC_KEY));if(s&&s.token){sync=s;_bakSync();return}}catch(e){}
-  /* 兜底1：主 key 丢失 → 用备份 key 自动恢复云端连接 */
-  try{const b=JSON.parse(localStorage.getItem(SYNC_BAK_KEY));if(b&&b.token){sync=b;localStorage.setItem(SYNC_KEY,JSON.stringify(sync));return}}catch(e){}
-  /* 兜底2：彻底无配置 → 预置固定 Gist id，用户只需补填 Token 即可重连 */
-  sync={enabled:false,gistId:DEFAULT_GIST_ID,token:null};
+  /* 兼容老直连链接：#gist=<id>&t=<token>（老二维码/老书签仍可用） */
+  const h=location.hash.match(/gist=([^&]+)&t=([^&]+)/);
+  if(h){
+    let up='';
+    try{const s=JSON.parse(localStorage.getItem(SYNC_KEY));if(s&&s.uploadToken)up=s.uploadToken;}catch(e){}
+    if(!up){try{const b=JSON.parse(localStorage.getItem(SYNC_BAK_KEY));if(b&&b.uploadToken)up=b.uploadToken;}catch(e){}}
+    sync={enabled:true,mode:'direct',gistId:h[1],token:decodeURIComponent(h[2]),uploadToken:up};
+    _bakSync();
+    history.replaceState(null,'',location.pathname+location.search);
+    return;
+  }
+  /* 本地配置（含 mode 字段）：proxy 需口令，direct 需 token */
+  try{const s=JSON.parse(localStorage.getItem(SYNC_KEY));if(s&&(s.mode==='proxy'?s.passcode:s.token)){sync=s;_bakSync();return}}catch(e){}
+  try{const b=JSON.parse(localStorage.getItem(SYNC_BAK_KEY));if(b&&(b.mode==='proxy'?b.passcode:b.token)){sync=b;localStorage.setItem(SYNC_KEY,JSON.stringify(sync));return}}catch(e){}
+  sync={enabled:false,mode:'direct',gistId:DEFAULT_GIST_ID,token:null};
 }
 function localLoad(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
 function localSave(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}}
@@ -2232,6 +2266,28 @@ function stripCertBase64(){
   data.certs.forEach(c=>{if(c&&c.data){delete c.data;n++;}});
   return n;
 }
+/* 1068 统一云 API：proxy 走 Cloudflare Worker（只带口令，token 在服务端）；direct 走原 GitHub API。
+   返回 {ok:boolean, status, json:()=>...}，让上层调用方式保持一致。 */
+async function apiFetch(op,method,body){
+  if(sync.mode==='proxy'){
+    const base=(sync.workerUrl||'').replace(/\/+$/,'');
+    if(!base) throw new Error('未配置 Worker 地址');
+    const headers={'X-Passcode':sync.passcode||''};
+    if(body!==undefined) headers['Content-Type']='application/json';
+    const opt={method:method||(body!==undefined?'POST':'GET'),headers};
+    if(body!==undefined) opt.body=typeof body==='string'?body:JSON.stringify(body);
+    const res=await fetch(base+'/api?op='+op,opt);
+    let j=null; try{j=await res.json()}catch(_){}
+    return {ok:res.ok,status:res.status,json:async()=>j,error:j&&j.error};
+  }
+  /* direct 原逻辑 */
+  const H={'Authorization':'token '+sync.token,'Accept':'application/vnd.github+json'};
+  if(body!==undefined) H['Content-Type']='application/json';
+  const opt={method:method||(body!==undefined?'PATCH':'GET'),headers:H};
+  if(body!==undefined) opt.body=typeof body==='string'?body:JSON.stringify(body);
+  const res=await fetch('https://api.github.com/gists/'+sync.gistId,opt);
+  return {ok:res.ok,status:res.status,json:()=>res.json(),error:null};
+}
 async function pushGist(){
   try{
     if(!await guardAgainstOverwrite()) return;
@@ -2244,24 +2300,37 @@ async function pushGist(){
       console.warn('push blocked: payload too large',content.length);
       return;
     }
-    const res=await fetch('https://api.github.com/gists/'+sync.gistId,{
-      method:'PATCH',
-      headers:{'Authorization':'token '+sync.token,'Content-Type':'application/json'},
-      body:JSON.stringify({files:{[GIST_FILE]:{content:content}}})
-    });
-    if(!res.ok)throw new Error('HTTP '+res.status);
+    const res=await apiFetch('write','POST',{content:content});
+    if(!res.ok)throw new Error((res.error?res.error+' ':'')+'HTTP '+res.status);
     setStatus('synced');
   }catch(e){setStatus('error');console.warn('push failed',e)}
 }
 async function gistRead(){
-  const res=await fetch('https://api.github.com/gists/'+sync.gistId,{headers:{'Authorization':'token '+sync.token}});
-  if(!res.ok)throw new Error('HTTP '+res.status);
+  const res=await apiFetch('read','GET');
+  if(!res.ok)throw new Error((res.error?res.error+' ':'')+'HTTP '+res.status);
+  if(sync.mode==='proxy'){
+    const j=await res.json();
+    return j&&j.content?JSON.parse(j.content):null;
+  }
   const j=await res.json();
   const c=j.files&&j.files[GIST_FILE]&&j.files[GIST_FILE].content;
   if(!c)return null;
   return JSON.parse(c);
 }
 async function gistCreate(){
+  /* proxy 模式：Worker 的 create 接口建新 Gist，返回新 id */
+  if(sync.mode==='proxy'){
+    const base=(sync.workerUrl||'').replace(/\/+$/,'');
+    if(!base) throw new Error('未配置 Worker 地址');
+    const res=await fetch(base+'/api?op=create',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Passcode':sync.passcode||''},
+      body:JSON.stringify({content:JSON.stringify(data,null,1)})
+    });
+    const j=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error((j.error?j.error+' ':'')+'HTTP '+res.status);
+    sync.gistId=j.id;sync.enabled=true;_bakSync();return;
+  }
   const res=await fetch('https://api.github.com/gists',{
     method:'POST',
     headers:{'Authorization':'token '+sync.token,'Content-Type':'application/json'},
@@ -2274,12 +2343,11 @@ async function gistCreate(){
 }
 /* 写权限校验：只改 description、不动数据内容，用来提前拦下「只读 Token」（能读 200 但写入 404） */
 async function gistVerifyWrite(){
-  const res=await fetch('https://api.github.com/gists/'+sync.gistId,{
-    method:'PATCH',
-    headers:{'Authorization':'token '+sync.token,'Content-Type':'application/json','Accept':'application/vnd.github+json'},
-    body:JSON.stringify({description:DEFAULT_GIST_DESC})
-  });
-  if(!res.ok)throw new Error('HTTP '+res.status+'：Token 无 Gist 写入权限（需勾选 gist 权限）');
+  /* proxy: /api?op=verify 由 Worker 只改 description；direct: 原样 PATCH description */
+  const res=sync.mode==='proxy'
+    ?await apiFetch('verify','POST',{})
+    :await apiFetch('verify','PATCH',{description:DEFAULT_GIST_DESC});
+  if(!res.ok)throw new Error((res.error?res.error+' ':'')+'HTTP '+res.status+(sync.mode==='proxy'?'':'+1：Token 无 Gist 写入权限（需勾选 gist 权限）'));
   return true;
 }
 async function loadFromCloud(manual){
@@ -7758,49 +7826,82 @@ function genWeekReport(){
   ta.value=out;ta.focus();ta.select();
 }
 
-/* ============ 同步弹窗 ============ */
+/* ============ 同步弹窗（1068 双模式）============ */
+function toggleSyncMode(){
+  const m=(document.getElementById('syncMode')||{}).value||'proxy';
+  const pf=document.getElementById('proxyFields'), df=document.getElementById('directFields');
+  if(pf)pf.style.display=m==='proxy'?'block':'none';
+  if(df)df.style.display=m==='direct'?'block':'none';
+}
+function buildSyncLink(){
+  if(sync.mode==='proxy'){
+    let u=location.origin+location.pathname+'#p='+encodeURIComponent(sync.passcode||'');
+    if(sync.workerUrl) u+='&w='+encodeURIComponent(sync.workerUrl);
+    return u;
+  }
+  return location.origin+location.pathname+'#gist='+sync.gistId+'&t='+encodeURIComponent(sync.token);
+}
 function openSync(){
+  const m=sync.mode==='proxy'?'proxy':'direct';
+  document.getElementById('syncMode').value=m;
+  toggleSyncMode();
+  document.getElementById('syncPasscode').value=sync.passcode||'';
+  document.getElementById('syncWorkerUrl').value=sync.workerUrl||DEFAULT_WORKER_URL;
+  document.getElementById('syncToken').value=sync.token||'';
+  document.getElementById('syncGist').value=sync.gistId||DEFAULT_GIST_ID;
+  document.getElementById('syncUploadToken').value=sync.uploadToken||'';
   if(sync.enabled){
-    document.getElementById('syncToken').value=sync.token;
-    document.getElementById('syncGist').value=sync.gistId||'';
-    document.getElementById('syncUploadToken').value=sync.uploadToken||'';
     document.getElementById('syncActions').style.display='block';
-    document.getElementById('syncLink').value=location.origin+location.pathname+'#gist='+sync.gistId+'&t='+encodeURIComponent(sync.token);
+    document.getElementById('syncLink').value=buildSyncLink();
+    const hint=document.getElementById('syncLinkHint');
+    if(hint)hint.textContent=sync.mode==='proxy'
+      ?'已连接云端。链接里只有口令和代理地址（无 GitHub Token），口令可随时更换；换设备打开即自动配置：'
+      :'已连接云端。换设备时复制下面的链接（含令牌），在新电脑/手机浏览器打开即自动配置：';
   }else{
     document.getElementById('syncActions').style.display='none';
-    document.getElementById('syncGist').value=sync.gistId||DEFAULT_GIST_ID; /* 未启用也预填固定 Gist，防止手动保存时误建新 Gist 导致数据分叉 */
   }
   document.getElementById('syncErr').textContent='';
   document.getElementById('syncMask').classList.remove('hidden');
 }
 function closeSync(){document.getElementById('syncMask').classList.add('hidden')}
 async function saveSync(){
-  const token=document.getElementById('syncToken').value.trim();
-  const gist=document.getElementById('syncGist').value.trim();
-  const up=document.getElementById('syncUploadToken').value.trim();
+  const m=document.getElementById('syncMode').value;
   const err=document.getElementById('syncErr');
   err.textContent='';
-  if(!token){err.textContent='请填写 GitHub Token';return}
   setStatus('syncing');
   try{
-    sync={enabled:true,gistId:gist||null,token,uploadToken:up||sync.uploadToken||''};
-    if(!sync.gistId){await gistCreate();}
-    else{
-      const d=await gistRead();
+    if(m==='proxy'){
+      const pass=document.getElementById('syncPasscode').value.trim();
+      const worker=document.getElementById('syncWorkerUrl').value.trim().replace(/\/+$/,'');
+      if(!pass){err.textContent='请填写访问口令（Cloudflare 里设的 PASSCODE）';setStatus('error');return}
+      if(!worker){err.textContent='请填写 Worker 地址（https://xxx.workers.dev）';setStatus('error');return}
+      sync={enabled:true,mode:'proxy',workerUrl:worker,passcode:pass,gistId:DEFAULT_GIST_ID,uploadToken:sync.uploadToken||''};
+      const d=await gistRead();                 /* 口令/地址错误在此抛错 */
       if(d){data=d;localSave();}
-      await gistVerifyWrite(); /* 只读 Token 在此拦截，避免「显示已同步但实际存不进云端」 */
+      await gistVerifyWrite();                  /* 校验代理写权限 */
+    }else{
+      const token=document.getElementById('syncToken').value.trim();
+      const gist=document.getElementById('syncGist').value.trim();
+      const up=document.getElementById('syncUploadToken').value.trim();
+      if(!token){err.textContent='请填写 GitHub Token';setStatus('error');return}
+      sync={enabled:true,mode:'direct',gistId:gist||DEFAULT_GIST_ID,token,uploadToken:up||sync.uploadToken||''};
+      if(!gist){await gistCreate();}
+      else{
+        const d=await gistRead();
+        if(d){data=d;localSave();}
+        await gistVerifyWrite();
+      }
     }
     _bakSync();
     setStatus('synced');
     renderAll();
     document.getElementById('syncActions').style.display='block';
-    document.getElementById('syncLink').value=location.origin+location.pathname+'#gist='+sync.gistId+'&t='+encodeURIComponent(sync.token);
-    document.getElementById('syncGist').value=sync.gistId;
+    document.getElementById('syncLink').value=buildSyncLink();
     toast('云端同步已开启');
   }catch(e){
     sync.enabled=false;
     setStatus('error');
-    err.textContent='连接失败：'+e.message+'\n请检查 Token 是否带 gist 权限、是否正确。当前已回退本地模式。';
+    err.textContent='连接失败：'+e.message+'\n请检查'+(m==='proxy'?'口令和 Worker 地址':'Token 是否带 gist 权限')+'是否正确。当前已回退本地模式。';
   }
 }
 function copySyncLink(){
@@ -7809,7 +7910,7 @@ function copySyncLink(){
 }
 function disconnectSync(){
   if(!confirm('断开云端后数据只存本地浏览器，确认？'))return;
-  sync={enabled:false,gistId:null,token:null};
+  sync={enabled:false,mode:'direct',gistId:null,token:null,workerUrl:'',passcode:''};
   localStorage.removeItem(SYNC_KEY);
   localStorage.removeItem(SYNC_BAK_KEY);
   setStatus('local');
@@ -7929,10 +8030,23 @@ function normalizeData(){
 /* ============ 文件上传：优先存到仓库 files/（放开容量），否则内嵌 Gist ============ */
 // 把文件传到本仓库 files/ 目录（Git Blobs API，单文件可达几十 MB），返回 raw URL
 async function uploadToRepo(blob, origName){
+  const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=rej;r.readAsDataURL(blob);});
+  /* 1068 proxy 模式：交给 Worker 用服务端 UPLOAD_TOKEN 走 Git Data API，前端零 token */
+  if(sync.mode==='proxy'){
+    const base=(sync.workerUrl||'').replace(/\/+$/,'');
+    if(!base) throw new Error('未配置 Worker 地址');
+    const res=await fetch(base+'/api?op=upload',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Passcode':sync.passcode||''},
+      body:JSON.stringify({name:origName,b64:b64})
+    });
+    const j=await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error((j.error?j.error+' ':'')+'HTTP '+res.status);
+    return j.url;
+  }
   if(!sync.uploadToken) throw new Error('未配置上传 Token');
   const owner='toby3611', repo='factory-compliance-workbench', branch='main';
   const safe=Date.now()+'_'+origName.replace(/[^\w.\-]+/g,'_');
-  const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=rej;r.readAsDataURL(blob);});
   const H={'Authorization':'token '+sync.uploadToken,'Content-Type':'application/json','Accept':'application/vnd.github+json'};
   const ref=await (await fetch(`https://api.github.com/repos/${owner}/${repo}/git/refs/heads/${branch}`,{headers:H})).json();
   if(!ref.object) throw new Error('获取分支失败');
@@ -8464,7 +8578,9 @@ document.getElementById('certForm').addEventListener('submit',saveCert);
 document.getElementById('memoInput').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')addMemo()});
 document.getElementById('expBtn').addEventListener('click',()=>{
   /* 备份附带同步凭证（只写进本机导出的文件，绝不随数据上传云端），导入时可一键重连 */
-  const out=Object.assign({},data,{_sync:sync.enabled?{enabled:true,gistId:sync.gistId,token:sync.token,uploadToken:sync.uploadToken||''}:null});
+  const out=Object.assign({},data,{_sync:sync.enabled?(sync.mode==='proxy'
+    ?{enabled:true,mode:'proxy',workerUrl:sync.workerUrl||'',passcode:sync.passcode||'',gistId:sync.gistId,uploadToken:sync.uploadToken||''}
+    :{enabled:true,mode:'direct',gistId:sync.gistId,token:sync.token,uploadToken:sync.uploadToken||''}):null});
   const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='综合工作台备份.json';a.click();
 });
@@ -8475,7 +8591,7 @@ document.getElementById('impFile').addEventListener('change',e=>{
     const j=JSON.parse(r.result);
     let reconnected=false;
     /* 备份里带同步凭证 → 自动重连云端；用完立即删除，避免 Token 随数据上传 Gist */
-    if(j&&j._sync&&j._sync.token){sync=Object.assign({},j._sync);sync.enabled=true;_bakSync();reconnected=true;delete j._sync;}
+    if(j&&j._sync&&(j._sync.token||(j._sync.mode==='proxy'&&j._sync.passcode))){sync=Object.assign({},j._sync);sync.enabled=true;_bakSync();reconnected=true;delete j._sync;}
     data=j;saveData();renderAll();
     toast(reconnected?'导入成功 · 云端已自动重连':'导入成功');
   }catch(err){toast('文件格式错误')}};r.readAsText(f);
