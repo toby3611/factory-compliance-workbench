@@ -1108,15 +1108,18 @@ body:has(.trn-wrap) .fab-wrap{display:none}
    （表格过宽时会撑破 layout，由 body 横向滚动兜底；sidebar sticky 不受影响） */
 .chips-mode .mt-wrap{overflow:visible}
 .mt-tbl{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:auto}
-.mt-tbl thead{background:linear-gradient(180deg,#0f1f3a 0%,#1e3a5f 50%,#0f1f3a 100%);position:sticky;top:var(--thead-top,56px);z-index:5;box-shadow:0 2px 4px rgba(0,0,0,.3)}.mt-tbl th{padding:13px 12px;text-align:left;font-weight:800;color:#ffffff;border-bottom:3px solid #fbbf24;white-space:nowrap;font-size:14px;letter-spacing:.8px;text-shadow:0 1px 3px rgba(0,0,0,.5);background:transparent}
+/* 1069 表头灰白化：藏青渐变→#f2f2f2，白字→深字#334155，去金线换浅灰细线，去text-shadow */
+.mt-tbl thead{background:#f2f2f2;position:sticky;top:var(--thead-top,56px);z-index:5;box-shadow:0 1px 3px rgba(0,0,0,.10)}.mt-tbl th{padding:13px 12px;text-align:left;font-weight:700;color:#334155;border-bottom:1px solid #d1d5db;white-space:nowrap;font-size:14px;letter-spacing:.8px;text-shadow:none;background:transparent}
 .mt-tbl td{padding:9px 8px;border-bottom:1px solid #eef0f4;vertical-align:top;line-height:1.5;word-break:break-word}
 .mt-tbl tbody tr{transition:background .12s;cursor:pointer}
 .mt-tbl tbody tr:hover{background:#f5f8ff}
 .mt-tbl tbody tr.row-done td{background:#fafdfa;color:#94a3b8}
 .mt-tbl tbody tr.row-done .td-detail{text-decoration:line-through}
 .mt-tbl .num{width:38px;text-align:center;color:var(--muted);font-weight:600}
+/* 1069 序号列表头也统一深字（覆盖 .num 的 muted，仅表头不影响数据行） */
+.mt-tbl thead th.num{color:#334155}
 .mt-tbl .sm{font-size:12px;color:#475569;white-space:nowrap}
-.mt-tbl th.sm{color:#fff;font-size:12.5px;font-weight:800;letter-spacing:.8px;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.mt-tbl th.sm{color:#334155;font-size:12.5px;font-weight:700;letter-spacing:.8px;text-shadow:none}
 .mt-tbl .td-detail{font-weight:600;color:var(--text);min-width:130px}
 .mt-tbl .td-content{color:#475569;font-size:12px;min-width:180px;max-width:280px}
 .mt-tbl .td-plan{display:flex;flex-direction:column;gap:3px;min-width:200px;max-width:300px}
@@ -1184,7 +1187,7 @@ body:has(.trn-wrap) .fab-wrap{display:none}
 
 /* ============ 按月排期视图 ============ */
 .mv-tbl{font-size:11.5px}
-.mv-tbl th.mth{font-size:11.5px;padding:8px 4px;text-align:center;background:linear-gradient(180deg,#1e293b,#334155);color:#fff;min-width:42px;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.15)}
+.mv-tbl th.mth{font-size:11.5px;padding:8px 4px;text-align:center;background:#f2f2f2;color:#334155;min-width:42px;font-weight:700;text-shadow:none}
 .mv-tbl td.mc{text-align:center;cursor:pointer;padding:6px 2px;font-size:11.5px;border-left:1px solid #f1f5f9;transition:background .12s}
 .mv-tbl td.mc.done{background:#dcfce7;color:#15803d;font-weight:700}
 .mv-tbl td.mc.done:hover{background:#bbf7d0}
@@ -1194,7 +1197,7 @@ body:has(.trn-wrap) .fab-wrap{display:none}
 .mv-tbl td.mc.empty:hover{background:#fef9e8;color:var(--primary)}
 
 /* 任务表内嵌迷你月格（12列紧凑版） */
-.mt-tbl th.mth-tbl{font-size:10px;padding:6px 2px;text-align:center;min-width:30px;color:#fff;font-weight:700;background:linear-gradient(180deg,#0f172a,#1e293b);text-shadow:0 1px 2px rgba(0,0,0,.15)}
+.mt-tbl th.mth-tbl{font-size:10px;padding:6px 2px;text-align:center;min-width:30px;color:#334155;font-weight:700;background:#f2f2f2;text-shadow:none}
 .mt-tbl td.mc-mini{padding:4px 1px;font-size:10px;min-width:30px;cursor:pointer;text-align:center}
 .mt-tbl td.mc-mini.done{background:#dcfce7;color:#15803d;font-weight:700}
 .mt-tbl td.mc-mini.date{background:#dbeafe;color:#1e40af;font-weight:600}
@@ -1941,9 +1944,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-12c';
+const APP_VER='2026-12-14a';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1068';
+const BUILD_TAG='26-12-1069';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
