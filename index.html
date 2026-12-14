@@ -702,9 +702,9 @@ body:has(.mask:not(.hidden)) .fab-wrap{display:none}
 .trn-tip{font-size:12px;color:#64748b;margin-bottom:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .trn-tip b{color:#991b1b}
 .trn-tbl{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;border:1px solid #e5e7eb;border-radius:8px}
-.trn-tbl th{background:#1e293b;color:#fff;font-size:12px;font-weight:600;padding:8px 6px;text-align:center;border-right:1px solid rgba(255,255,255,.12)}
+.trn-tbl th{background:#f2f2f2;color:#334155;font-size:12px;font-weight:600;padding:8px 6px;text-align:center;border-right:1px solid #e5e7eb;text-shadow:none}
 .trn-tbl th:first-child{width:62px}
-.trn-tbl th.trn-cf{background:#166534}
+.trn-tbl th.trn-cf{background:#f2f2f2}
 .trn-tbl td{border:1px solid #eef2f7;padding:5px 6px;text-align:center;font-size:12px}
 .trn-tbl tr:nth-child(even) td{background:#fcfdff}
 .trn-m{font-weight:700;color:#334155;background:#f8fafc!important;white-space:nowrap}
@@ -722,11 +722,11 @@ body:has(.mask:not(.hidden)) .fab-wrap{display:none}
 /* 1063 化学品部门台账：两级表头 + 完成确认/完成时间分列（chem- 专属类，不影响培训台账 trn-*） */
 .chem-wrap .trn-tbl th{text-align:center;border-bottom:none;text-shadow:none;letter-spacing:normal;font-weight:600}
 /* 1063b 第一级表头显式上色：堵住 .mt-tbl th{background:transparent} + tr:hover 浅色泄漏导致的悬停变白 */
-.chem-wrap .trn-tbl th.chem-grp{background:#1e293b}
-.chem-wrap .trn-tbl th.chem-grp.trn-cf{background:#166534}
+.chem-wrap .trn-tbl th.chem-grp{background:#f2f2f2}
+.chem-wrap .trn-tbl th.chem-grp.trn-cf{background:#f2f2f2}
 .chem-wrap th.chem-sub{font-weight:500}
-.chem-wrap th.chem-sub1{background:#334155}
-.chem-wrap th.chem-sub2{background:#15803d}
+.chem-wrap th.chem-sub1{background:#f2f2f2}
+.chem-wrap th.chem-sub2{background:#f2f2f2}
 .chem-wrap .chem-cf{text-align:center;vertical-align:middle;padding:6px 4px}
 .chem-wrap .chem-cf input[type=checkbox]{appearance:none;-webkit-appearance:none;width:16px;height:16px;border:1.5px solid #cbd5e1;border-radius:3px;background:#f8fafc;cursor:pointer;position:relative;vertical-align:middle;margin:0;padding:0;box-sizing:border-box}
 .chem-wrap .chem-cf input[type=checkbox]:hover{border-color:#94a3b8;background:#fff}
@@ -1461,8 +1461,8 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 .vac-btn-close:hover{background:#f9fafb}
 .vac-table-wrap{overflow-x:auto;max-height:520px;overflow-y:auto}
 .vac-tbl{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
-.vac-tbl thead{position:sticky;top:0;background:linear-gradient(180deg,#047857,#065f46);color:#fff;z-index:2}
-.vac-tbl th{padding:8px 10px;text-align:left;font-weight:600;font-size:12px;white-space:nowrap;border-right:1px solid rgba(255,255,255,.15)}
+.vac-tbl thead{position:sticky;top:0;background:#f2f2f2;color:#334155;z-index:2}
+.vac-tbl th{padding:8px 10px;text-align:left;font-weight:600;font-size:12px;white-space:nowrap;border-right:1px solid #d1d5db;text-shadow:none}
 .vac-tbl th.num{width:28px;text-align:center}
 .vac-tbl td{padding:4px 6px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
 .vac-tbl tr.vac-row{background:#fff;transition:background .15s}
@@ -1944,9 +1944,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-14a';
+const APP_VER='2026-12-14b';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1069';
+const BUILD_TAG='26-12-1070';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
