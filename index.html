@@ -47,6 +47,9 @@ input,select,textarea{font-family:inherit;font-size:14px;padding:8px 10px;border
   border-right:1px solid var(--line);padding:12px 8px;overflow-y:auto;
 }
 .sidebar-section{font-size:11px;color:var(--muted);padding:10px 12px 6px;font-weight:600;letter-spacing:.5px}
+/* 主导航标题行右侧版本号徽章（黄总 2026-12-14：版本号：HHT-VN-<最新构建号>，动态跟随 BUILD_TAG 末段） */
+.nav-ver-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.nav-ver-badge{font-size:9px;font-weight:600;letter-spacing:0;color:#475569;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;padding:2px 5px;white-space:nowrap}
 .nav-item{position:relative;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;cursor:pointer;font-size:14px;color:var(--text);margin-bottom:2px;user-select:none;transition:background .12s;font-weight:500}
 .nav-item:hover{background:#f1f6ff}
 .nav-item.active{background:linear-gradient(135deg,#1e6fff,#3b82f6);color:#fff;font-weight:700;box-shadow:0 2px 6px rgba(30,111,255,.3)}
@@ -1641,7 +1644,7 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
   <!-- ============ 左侧栏 ============ -->
   <aside class="sidebar">
-    <div class="sidebar-section">主导航</div>
+    <div class="sidebar-section nav-ver-row"><span>主导航</span><span id="navVerTag" class="nav-ver-badge" title="工作台版本号 · 若与此不一致请 Ctrl+F5 强刷到最新版">版本号：HHT-VN-1070</span></div>
     <div class="nav-item active" data-view="home" onclick="showView('home')">
       <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9M5 10v10h14V10"/></svg>
       <span>工作台首页</span>
@@ -8736,6 +8739,9 @@ async function _wbBoot(){
   try{
     const bt=document.getElementById('buildTag');
     if(bt && typeof BUILD_TAG!=='undefined') bt.textContent=BUILD_TAG;
+    // 主导航右侧版本号徽章：HHT-VN-<BUILD_TAG 末段>，随构建号自动更新
+    const nv=document.getElementById('navVerTag');
+    if(nv && typeof BUILD_TAG!=='undefined') nv.textContent='版本号：HHT-VN-'+BUILD_TAG.split('-').pop();
   }catch(e){}
 
   loadSyncCfg();
