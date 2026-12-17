@@ -1633,10 +1633,15 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
   <!-- ============ 左侧栏 ============ -->
   <aside class="sidebar">
-    <div class="sidebar-section nav-ver-row"><span>主导航</span><span id="navVerTag" class="nav-ver-badge" title="工作台版本号 · 若与此不一致请 Ctrl+F5 强刷到最新版">版本号：HHT-VN-1070</span></div>
+    <div class="sidebar-section nav-ver-row"><span>主导航</span><span id="navVerTag" class="nav-ver-badge" title="工作台版本号 · 若与此不一致请 Ctrl+F5 强刷到最新版">版本号：HHT-VN-1072</span></div>
     <div class="nav-item active" data-view="home" onclick="showView('home')">
       <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9M5 10v10h14V10"/></svg>
       <span>工作台首页</span>
+    </div>
+    <div class="nav-item" data-view="mail" onclick="showView('mail')">
+      <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+      <span>邮件汇总</span>
+      <span class="nav-cnt" id="mailNavCnt" style="display:none">0</span>
     </div>
 
     <div class="sidebar-section">业务模块</div>
@@ -1808,6 +1813,43 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
     </div>
   </div>
 
+    <!-- 邮件汇总 -->
+    <div class="view" id="view-mail">
+      <div class="greeting-bar">
+        <div>
+          <h2>邮件汇总</h2>
+          <div class="greet-meta">每日工作邮件 · 待处理 / 已处理 · 跨设备同步</div>
+        </div>
+      </div>
+      <div class="card">
+        <h2><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>每日自动同步</h2>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:10px">
+          ✅ <b>已开启全自动</b>：每天早上 8:30 脚本自动抓取三个邮箱的新邮件并同步到这里，打开本页即可查看。处理状态（待处理/已处理）自动保存在云端，换设备也一致。
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn primary" onclick="loadFromCloud(true);toast('正在从云端刷新邮件…')">🔄 立即刷新</button>
+          <button class="btn" onclick="clearMails()">清空邮件记录</button>
+          <span id="mailImportInfo" style="font-size:12.5px;color:var(--muted)"></span>
+        </div>
+        <details style="margin-top:10px">
+          <summary style="font-size:12.5px;color:var(--muted);cursor:pointer">手动导入备用（网络异常时才用）</summary>
+          <div style="font-size:12.5px;color:var(--muted);margin:8px 0">
+            选中脚本生成的 <b>mails.json</b> 导入。按唯一ID去重，已标记状态保留，不含邮箱密码。
+          </div>
+          <input type="file" id="mailFileInput" accept=".json,application/json" onchange="importMails(event)">
+        </details>
+      </div>
+      <div class="card">
+        <h2><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>邮件清单 <span id="mailCountBadge" style="font-size:13px;color:var(--muted);font-weight:400"></span></h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button class="btn" id="mailFilterAll" onclick="setMailFilter('all')">全部</button>
+          <button class="btn" id="mailFilterTodo" onclick="setMailFilter('todo')">待处理</button>
+          <button class="btn" id="mailFilterDone" onclick="setMailFilter('done')">已处理</button>
+        </div>
+        <div id="mailList"></div>
+      </div>
+    </div>
+
     <!-- 证书库 -->
     <div class="view" id="view-cert">
       <div class="greeting-bar">
@@ -1934,9 +1976,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-14b';
+const APP_VER='2026-12-17a';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1070';
+const BUILD_TAG='26-12-1072';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2556,6 +2598,7 @@ function showView(v){
   if(v==='report')genWeekReport();
   if(v==='cert')renderCerts();
   if(v==='dashboard')renderDashboard();
+  if(v==='mail')renderMails();
   window.scrollTo({top:0,behavior:'smooth'});
 }
 
@@ -7959,6 +8002,104 @@ function refreshSideActive(){
     el.classList.toggle('active', currentSubCat!==null && el.dataset.cat===currentSubCat);
   });
 }
+/* ===== 邮件汇总模块（mail）· 只读导入 mails.json，不接触任何邮箱凭证 ===== */
+let mailFilter='all';
+const MAIL_MAX=200;
+/* 越南语声调字符检测：命中则用 Times New Roman 渲染（黄总铁律） */
+const VN_RE=/[ăâđêôơưÁÀẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÊẾỀỂỄỆÔỐỒỔỖỘƠỚỜỞỠỢƯỨỪỬỮỰáàảãạắằẳẵặấầẩẫậếềểễệốồổỗộớờởỡợứừửữự]/;
+function vnSafe(s){
+  const t=esc(s);
+  return VN_RE.test(String(s||'')) ? '<span style="font-family:\'Times New Roman\',serif">'+t+'</span>' : t;
+}
+function importMails(ev){
+  const f=ev.target.files&&ev.target.files[0];
+  if(!f)return;
+  const rd=new FileReader();
+  rd.onload=function(){
+    let d;
+    try{ d=JSON.parse(rd.result); }catch(e){ try{toast('文件不是有效的 JSON');}catch(_){} ev.target.value=''; return; }
+    const list=(d&&Array.isArray(d.mails))?d.mails:null;
+    if(!list){ try{toast('文件里没有 mails 列表');}catch(_){} ev.target.value=''; return; }
+    if(!Array.isArray(data.mails))data.mails=[];
+    const map={};
+    data.mails.forEach(m=>{ if(m&&m.id)map[m.id]=m; });
+    let added=0,updated=0;
+    list.forEach(m=>{
+      if(!m||!m.id)return;
+      const old=map[m.id];
+      if(old){
+        map[m.id]=Object.assign({},m,{status:old.status||(m.noise?'done':'todo'),doneAt:old.doneAt||''});
+        updated++;
+      }else{
+        map[m.id]=Object.assign({},m,{status:m.noise?'done':'todo',doneAt:''});
+        added++;
+      }
+    });
+    data.mails=Object.keys(map).map(k=>map[k]).slice(-MAIL_MAX);
+    saveData(); renderMails();
+    const info=document.getElementById('mailImportInfo');
+    if(info)info.textContent='已导入 '+(d.date||'')+'：新增 '+added+' 封，更新 '+updated+' 封';
+    try{toast('邮件导入完成：新增 '+added+' 封');}catch(_){}
+    ev.target.value='';
+  };
+  rd.readAsText(f,'utf-8');
+}
+function clearMails(){
+  if(!confirm('确定清空工作台里的全部邮件记录吗？（只清记录，不影响邮箱里的邮件）'))return;
+  data.mails=[]; saveData(); renderMails();
+  const info=document.getElementById('mailImportInfo'); if(info)info.textContent='';
+  try{toast('邮件记录已清空');}catch(_){}
+}
+function setMailFilter(f,skipRender){
+  mailFilter=f;
+  ['all','todo','done'].forEach(k=>{
+    const el=document.getElementById('mailFilter'+k.charAt(0).toUpperCase()+k.slice(1));
+    if(el)el.classList.toggle('primary',k===f);
+  });
+  if(!skipRender)renderMails();
+}
+function toggleMailStatus(id){
+  const m=(data.mails||[]).find(x=>x&&x.id===id);
+  if(!m)return;
+  m.status=(m.status==='done')?'todo':'done';
+  m.doneAt=(m.status==='done')?new Date().toISOString():'';
+  saveData(); renderMails();
+}
+function renderMails(){
+  const box=document.getElementById('mailList'); if(!box)return;
+  const all=Array.isArray(data.mails)?data.mails:[];
+  const todo=all.filter(m=>m.status!=='done').length;
+  const badge=document.getElementById('mailCountBadge');
+  if(badge)badge.textContent='共 '+all.length+' 封 · 待处理 '+todo+' · 已处理 '+(all.length-todo);
+  setMailFilter(mailFilter,true);
+  let list=all;
+  if(mailFilter==='todo')list=all.filter(m=>m.status!=='done');
+  if(mailFilter==='done')list=all.filter(m=>m.status==='done');
+  if(!all.length){ box.innerHTML='<div style="padding:24px;text-align:center;color:#9aa5b5;font-size:13px;border:1px dashed #d8e0ea;border-radius:10px">暂无邮件记录 · 点上方「选择 mails.json 导入」</div>'; return; }
+  if(!list.length){ box.innerHTML='<div style="padding:24px;text-align:center;color:#9aa5b5;font-size:13px;border:1px dashed #d8e0ea;border-radius:10px">该分类下暂无邮件</div>'; return; }
+  list=list.slice().sort((a,b)=>{
+    const ad=(a.status==='done')?1:0, bd=(b.status==='done')?1:0;
+    if(ad!==bd)return ad-bd;
+    return String(b.date||'').localeCompare(String(a.date||''))||String(b.time||'').localeCompare(String(a.time||''));
+  });
+  box.innerHTML=list.map(m=>{
+    const done=(m.status==='done');
+    const bar=done?'#2e9e6b':'#e2603b';
+    return '<div style="border:1px solid #e3e8f0;border-left:3px solid '+bar+';border-radius:9px;padding:11px 13px;margin-bottom:9px;background:#fff">'
+      +'<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap">'
+      +'<div style="flex:1;min-width:220px">'
+      +'<div style="font-size:14px;font-weight:600;line-height:1.5;color:#1f2d3d">'+vnSafe(m.subject||'(无主题)')+'</div>'
+      +'<div style="font-size:12px;color:#8492a5;margin-top:3px">'+vnSafe(m.from||'')+' &lt;'+esc(m.addr||'')+'&gt;</div>'
+      +'</div>'
+      +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+      +'<span style="font-size:11px;color:#8492a5;white-space:nowrap">'+esc(m.date||'')+' '+esc(m.time||'')+'</span>'
+      +'<button class="btn sm" onclick="toggleMailStatus(\''+esc(m.id)+'\')" style="'+(done?'border-color:#2e9e6b;color:#2e9e6b':'border-color:#e2603b;color:#e2603b')+'">'+(done?'已处理 ✓ ↩ 改待处理':'○ 标为已处理')+'</button>'
+      +'</div></div>'
+      +(m.summary?'<div style="font-size:12.5px;color:#5c6b7f;margin-top:7px;line-height:1.6">'+vnSafe(m.summary)+'</div>':'')
+      +'<div style="font-size:11px;color:#a3adba;margin-top:6px">'+esc(m.mailbox||'')+(m.noise?' · 通知类（默认已处理）':'')+'</div>'
+      +'</div>';
+  }).join('');
+}
 function normalizeData(){
   if(!data)data=seed();
   // 版本迁移：旧版（6大类 A-F）→ 新版（11大类 1-11），用 64 条新任务替换旧任务
@@ -7975,6 +8116,8 @@ function normalizeData(){
     data._catVer=14;
   }
   if(!Array.isArray(data.certs))data.certs=[];
+  /* 邮件汇总：老数据零影响，仅缺失时补空数组（幂等，不 bump 版本、不清空） */
+  if(!Array.isArray(data.mails))data.mails=[];
   if(!Array.isArray(data.auths))data.auths=defaultAuths();
   (data.auths||[]).forEach(a=>{ if(!Array.isArray(a.phases)) a.phases=defaultPhases(); });
   // 验厂（cat=2）任务注入 4 阶段默认模板；会员会费（cat=8）任务注入「确认合同/款项」1 阶段
@@ -8797,6 +8940,10 @@ async function _wbBoot(){
   <button class="tab" data-view="memo" onclick="showView('memo')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg>
     <span>备忘</span>
+  </button>
+  <button class="tab" data-view="mail" onclick="showView('mail')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+    <span>邮件</span>
   </button>
   <button class="tab" data-view="cert" onclick="showView('cert')">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6zM15 2v5h5M9 13h6M9 17h6"/></svg>
