@@ -1903,6 +1903,7 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
         <button class="btn sm" onclick="restoreLastSnap()">恢复上一版</button>
         <button class="btn sm" onclick="pushGist(true)">立即重试同步</button>
       </div>
+      <div id="syncDiag" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"></div>
       <p style="margin:8px 0 0;font-size:11px;color:var(--muted)">数据保障：改动即存本机并立即同步云端；若同步失败或本机有未上传改动，下次打开会弹窗提示，绝不静默覆盖。</p>
       <div class="row" style="margin-top:8px">
         <button class="btn sm" onclick="disconnectSync()" style="color:var(--red);border-color:#ffd0d2">断开云端（转本地）</button>
@@ -1915,9 +1916,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-26b';
+const APP_VER='2026-12-26c';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1075';
+const BUILD_TAG='26-12-1076';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2219,6 +2220,41 @@ function moduleSigs(o){const r={};if(!o||typeof o!=='object')return r;Object.key
 let baseSigs={};
 let pushInFlight=false,pushQueued=false,pushFailCount=0;
 let pushTimer=null;
+/* 1076 同步强防护：自绘模态弹窗（不依赖 window.confirm/alert——浏览器对连续原生弹窗会静默抑制，
+   1073 的 confirm 保护因此可能被浏览器自动按"取消"，导致本机改动被静默放弃；自绘弹窗绝不会被拦截） */
+function showWbModal(opts){
+  const old=document.getElementById('wbModalLayer');if(old)old.remove();
+  const wrap=document.createElement('div');
+  wrap.className='mask';wrap.id='wbModalLayer';wrap.style.zIndex='300';
+  const btns=opts.buttons||[];
+  wrap.innerHTML=`<div class="modal" style="max-width:480px">
+    <h3>${esc(opts.title||'提示')}</h3>
+    <div style="font-size:13px;line-height:1.8">${opts.html||''}</div>
+    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+      ${btns.map((b,i)=>`<button class="btn ${b.primary?'primary':''}" style="width:100%" data-wbmi="${i}">${esc(b.label)}</button>`).join('')}
+    </div>
+  </div>`;
+  document.body.appendChild(wrap);
+  btns.forEach((b,i)=>{
+    const el=wrap.querySelector(`[data-wbmi="${i}"]`);
+    if(el)el.onclick=()=>{ if(!b.keep)wrap.remove(); if(b.fn)b.fn(); };
+  });
+  return wrap;
+}
+/* 放弃本机改动前，自动把待同步镜像导出为 JSON 备份（防误丢的最后防线） */
+function exportPendingBackup(pend){
+  try{
+    const blob=new Blob([JSON.stringify(pend.data,null,1)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    const p=x=>String(x).padStart(2,'0');
+    const n=new Date(pend.ts||Date.now());
+    a.download=`工作台_本机改动备份_${n.getFullYear()}${p(n.getMonth()+1)}${p(n.getDate())}_${p(n.getHours())}${p(n.getMinutes())}.json`;
+    document.body.appendChild(a);a.click();a.remove();
+    try{toast('已自动导出本机改动备份到下载目录')}catch(_){}
+  }catch(e){}
+}
+/* 1076 推送结果台账：诊断面板显示上次推送时间/成败/耗时/失败原因 */
+let lastPush={ts:null,ok:null,err:null,ms:null};
 function saveData(){
   localSave();
   markPending();  /* 先落待同步镜像：哪怕点完立刻刷新/关页，下次打开也能识别并保护，不再静默丢失 */
@@ -2285,6 +2321,7 @@ async function pushGist(manual){
   /* 串行推送：连续多点几下不会并发覆盖，且保证最后一次改动一定发出 */
   if(pushInFlight){pushQueued=true;return;}
   pushInFlight=true;
+  const _t0=Date.now();
   try{
     /* 写入前先读云端：①防覆盖锁复用同一次读取；②按模块免覆盖合并，专治「旧 tasks 随邮件导入全量覆盖云端」 */
     const cloud=await gistRead().catch(()=>null);
@@ -2314,15 +2351,26 @@ async function pushGist(manual){
     clearPending();                              /* 云端确认成功，才清除待同步标记 */
     pushFailCount=0;
     baseSigs=moduleSigs(data);
+    lastPush={ts:Date.now(),ok:true,err:null,ms:Date.now()-_t0};
     setStatus('synced');
+    renderSyncDiag();
   }catch(e){
     pushFailCount++;
+    lastPush={ts:Date.now(),ok:false,err:e.message,ms:Date.now()-_t0};
     setStatus('error');
     console.warn('push failed',e);
-    /* 失败强告警：不再只把徽章变红，明确告知改动暂存本机 + 自动重试一次 */
+    renderSyncDiag();
+    /* 1076 失败强告警：自绘弹窗（绝不被浏览器拦截），明确显示原因；改动已暂存本机 */
     if(pushFailCount===1||manual){
-      try{toast('⚠️ 云端保存失败：'+e.message+'。改动已暂存本机，请勿关闭页面，点右上角徽章可重试');}catch(_){}
-      if(pushFailCount===1) setTimeout(()=>{if(hasPending()&&sync.enabled)pushGist(false);},4000);
+      showWbModal({
+        title:'⚠️ 云端保存失败（改动已保本机，不会丢失）',
+        html:'失败原因：<b style="color:var(--red)">'+esc(String(e.message||e))+'</b><br>时间：'+new Date().toLocaleString()+'<br><span style="color:var(--muted);font-size:12px">改动已暂存本机，修复后点「立即重试」即可补传。常见原因：网络拦截了云端代理地址、口令变更、令牌过期——可打开同步设置的「同步诊断」发送测试写入定位问题。</span>',
+        buttons:[
+          {label:'🔄 立即重试',primary:true,fn:()=>pushGist(true)},
+          {label:'暂不重试（改动已保本机）',fn:()=>{}}
+        ]
+      });
+      if(pushFailCount===1) setTimeout(()=>{if(hasPending()&&sync.enabled&&!document.getElementById('wbModalLayer'))pushGist(false);},4000);
     }
   }finally{
     pushInFlight=false;
@@ -2379,13 +2427,24 @@ async function gistVerifyWrite(){
 }
 async function loadFromCloud(manual){
   if(!sync.enabled){if(manual)openSync();return}
-  /* 1073 启动/手动刷新保护：本机有未同步改动时绝不静默覆盖，交用户选择 */
+  /* 1073 启动/手动刷新保护：本机有未同步改动时绝不静默覆盖，交用户选择。
+     1076 改自绘弹窗：window.confirm 连续弹出会被浏览器静默抑制（自动返回"取消"），
+     曾导致本机改动被静默放弃——自绘弹窗绝不会被拦截，且默认动作就是保留本机。 */
   const pend=readPending();
   if(pend&&pend.data){
-    let keep=false;
-    try{keep=window.confirm('本机有尚未同步到云端的改动（'+new Date(pend.ts).toLocaleString()+'）。\n\n【确定】= 保留本机改动并上传云端（推荐）\n【取消】= 放弃本机改动，改为加载云端数据');}catch(e){keep=true}
-    if(keep){data=pend.data;localSave();setStatus('dirty');renderAll();await pushGist(true);return;}
-    clearPending();
+    showWbModal({
+      title:'⚠ 本机有尚未同步到云端的改动',
+      html:'改动时间：<b>'+new Date(pend.ts).toLocaleString()+'</b><br>建议<b style="color:var(--green)">保留本机改动并上传云端</b>，防止丢失。<br><span style="color:var(--muted);font-size:12px">若选择放弃，系统会先自动导出一份本机改动备份到下载目录，再加载云端数据。</span>',
+      buttons:[
+        {label:'✅ 保留本机改动并上传云端（推荐）',primary:true,fn:async()=>{
+          data=pend.data;localSave();setStatus('dirty');renderAll();await pushGist(true);
+        }},
+        {label:'放弃本机改动，加载云端（先自动导出备份）',fn:()=>{
+          exportPendingBackup(pend);clearPending();loadFromCloud(manual);
+        }}
+      ]
+    });
+    return;
   }
   setStatus('syncing');
   try{
@@ -7836,7 +7895,29 @@ function openSync(){
   }
   document.getElementById('syncErr').textContent='';
   document.getElementById('syncMask').classList.remove('hidden');
+  renderSyncDiag();
 }
+/* 1076 同步诊断：显示当前配置、上次推送结果/失败原因、待同步状态；测试写入一键定位问题 */
+function renderSyncDiag(){
+  const el=document.getElementById('syncDiag');if(!el)return;
+  const modeTxt=sync.mode==='proxy'?'安全代理（Cloudflare Worker）':'直连 GitHub';
+  const okS='<b style="color:var(--green)">已填写 ✓</b>', noS='<b style="color:var(--red)">未填写</b>';
+  const cfg=[
+    '连接模式：'+modeTxt,
+    sync.mode==='proxy'?('Worker 地址：'+(sync.workerUrl?esc(sync.workerUrl):noS)):('Gist ID：'+esc(sync.gistId||'未设置')),
+    sync.mode==='proxy'?('访问口令：'+(sync.passcode?okS:noS)):('GitHub Token：'+(sync.token?okS:noS)),
+    '本机待同步改动：'+(hasPending()?'<b style="color:#d97706">有（尚未确认写入云端，点「立即重试同步」补传）</b>':'无')
+  ].map(s=>'<div style="font-size:12px;color:var(--muted);margin:2px 0">'+s+'</div>').join('');
+  let lp;
+  if(lastPush.ts==null)lp='<div style="font-size:12px;color:var(--muted);margin:2px 0">上次推送：本页打开后还没有推送记录</div>';
+  else lp='<div style="font-size:12px;margin:2px 0">上次推送：'+new Date(lastPush.ts).toLocaleString()+' · '
+    +(lastPush.ok?'<b style="color:var(--green)">✓ 成功</b>':'<b style="color:var(--red)">✗ 失败</b>')
+    +(lastPush.ms!=null?'（'+lastPush.ms+'ms）':'')
+    +(lastPush.err?'<br><span style="color:var(--red)">原因：'+esc(lastPush.err)+'</span>':'')+'</div>';
+  el.innerHTML='<div style="font-weight:700;font-size:13px;margin-bottom:4px">🔍 同步诊断（写入不通时一按便知卡在哪）</div>'+cfg+lp+
+    '<div class="row" style="margin-top:6px"><button class="btn sm primary" onclick="testCloudWrite()">⚡ 发送测试写入</button><span style="font-size:11px;color:var(--muted)">原样写回云端，不动任何业务数据</span></div>';
+}
+function testCloudWrite(){toast('正在测试写入云端…');pushGist(true);}
 function closeSync(){document.getElementById('syncMask').classList.add('hidden')}
 /* 1073 一键回滚：恢复到最近一次同步前的云端版本（当前版本会先留成新快照，可再倒回） */
 function restoreLastSnap(){
@@ -8729,19 +8810,28 @@ async function _wbBoot(){
     setStatus('syncing');
     try{
       const d=await gistRead();
-      /* 1073 启动保护：本地有未同步改动时，绝不静默用云端覆盖，弹窗交用户选择 */
+      /* 1073 启动保护：本地有未同步改动时，绝不静默用云端覆盖，弹窗交用户选择。
+         1076 改自绘弹窗：window.confirm 被浏览器静默抑制时会自动返回"取消"，
+         曾导致本机改动被静默放弃；自绘弹窗绝不会被拦截，且放弃前自动导出备份。 */
       if(pend&&pend.data){
-        let keep=false;
-        try{keep=window.confirm('发现本机有尚未同步到云端的改动（'+new Date(pend.ts).toLocaleString()+'）。\n\n【确定】= 保留本机改动并上传云端（推荐）\n【取消】= 放弃本机改动，使用云端数据');}catch(e){keep=true}
-        if(keep){
-          data=pend.data;localSave();
-          baseSigs=d?moduleSigs(d):{};   /* 基线取云端：合并时只保留本地真正改过的模块 */
-          setStatus('dirty');
-          await pushGist(true);
-        }else{
-          data=d||localLoad()||seed();localSave();clearPending();
-          baseSigs=moduleSigs(data);setStatus('synced');
-        }
+        showWbModal({
+          title:'⚠ 本机有尚未同步到云端的改动',
+          html:'改动时间：<b>'+new Date(pend.ts).toLocaleString()+'</b><br>建议<b style="color:var(--green)">保留本机改动并上传云端</b>，防止丢失。<br><span style="color:var(--muted);font-size:12px">若选择放弃，系统会先自动导出一份本机改动备份到下载目录，再使用云端数据。</span>',
+          buttons:[
+            {label:'✅ 保留本机改动并上传云端（推荐）',primary:true,fn:async()=>{
+              data=pend.data;localSave();
+              baseSigs=d?moduleSigs(d):{};   /* 基线取云端：合并时只保留本地真正改过的模块 */
+              setStatus('dirty');
+              await pushGist(true);
+            }},
+            {label:'放弃本机改动，使用云端（先自动导出备份）',fn:()=>{
+              exportPendingBackup(pend);
+              data=d||localLoad()||seed();localSave();clearPending();
+              baseSigs=moduleSigs(data);setStatus('synced');
+              renderAll();
+            }}
+          ]
+        });
       }else if(d){data=d;localSave();baseSigs=moduleSigs(d);setStatus('synced');}
       else{data=localLoad()||seed();localSave();baseSigs=moduleSigs(data);setStatus('local');}
     }catch(e){
