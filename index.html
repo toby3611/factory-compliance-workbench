@@ -1916,9 +1916,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-26c';
+const APP_VER='2026-12-26d';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1076';
+const BUILD_TAG='26-12-1077';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2274,12 +2274,21 @@ async function guardAgainstOverwrite(cloudOverride){
   const ln=data.tasks.length, cn=cloud.tasks.length;
   /* 仅当云端≥50条、本地不足云端70%、差距≥20条才拦截——正常增删改/小批量删除零打扰 */
   if(cn>=50 && ln<cn*0.7 && (cn-ln)>=20){
-    let ok=false;
-    try{ ok=window.confirm('数据保护：本地仅 '+ln+' 条事项，云端有 '+cn+' 条（明显更多）。\n继续上传会用本地较少数据覆盖云端，可能丢失备忘录等数据。\n\n【确定】= 仍要覆盖云端\n【取消】= 阻止上传、保留云端（推荐）'); }
-    catch(e){ ok=false; }
+    /* 1077 修复：window.confirm 连续弹出会被浏览器静默抑制（自动按"取消"），改自绘弹窗；
+       拦截时徽章此前假显「已同步」，改为「⚠ 待同步」——pending 仍在本机，状态不撒谎。 */
+    const ok=await new Promise(res=>{
+      showWbModal({
+        title:'🛡️ 数据保护：本机数据明显少于云端',
+        html:'本机仅 <b>'+ln+'</b> 条事项，云端有 <b>'+cn+'</b> 条（明显更多）。<br>继续上传会用本机较少数据覆盖云端，可能丢失备忘录等数据。<br><span style="color:var(--muted);font-size:12px">本机改动已自动暂存，选择「阻止上传」后可打开同步面板排查本机数据为何变少。</span>',
+        buttons:[
+          {label:'🛡️ 阻止上传，保留云端（推荐）',primary:true,fn:()=>res(false)},
+          {label:'仍要覆盖云端（本机数据为准）',fn:()=>res(true)}
+        ]
+      });
+    });
     if(!ok){
-      setStatus('synced');
-      try{ toast('已阻止本次上传，云端数据保持原样（可点右上角徽章手动刷新）'); }catch(_){}
+      setStatus('dirty');
+      try{ toast('已阻止本次上传，云端数据保持原样；本机改动已暂存（右上角徽章显示待同步）'); }catch(_){}
       return false;
     }
   }
@@ -2437,7 +2446,8 @@ async function loadFromCloud(manual){
       html:'改动时间：<b>'+new Date(pend.ts).toLocaleString()+'</b><br>建议<b style="color:var(--green)">保留本机改动并上传云端</b>，防止丢失。<br><span style="color:var(--muted);font-size:12px">若选择放弃，系统会先自动导出一份本机改动备份到下载目录，再加载云端数据。</span>',
       buttons:[
         {label:'✅ 保留本机改动并上传云端（推荐）',primary:true,fn:async()=>{
-          data=pend.data;localSave();setStatus('dirty');renderAll();await pushGist(true);
+          data=pend.data;localSave();setStatus('dirty');renderAll();
+          await pushGist(true);renderAll();
         }},
         {label:'放弃本机改动，加载云端（先自动导出备份）',fn:()=>{
           exportPendingBackup(pend);clearPending();loadFromCloud(manual);
@@ -8814,6 +8824,11 @@ async function _wbBoot(){
          1076 改自绘弹窗：window.confirm 被浏览器静默抑制时会自动返回"取消"，
          曾导致本机改动被静默放弃；自绘弹窗绝不会被拦截，且放弃前自动导出备份。 */
       if(pend&&pend.data){
+        /* 1077 修复：弹窗路径此前未给 data 赋值，renderAll 拿到 undefined 会崩（表格空白），
+           且「保留本机改动」点击后也没有重渲染。现在弹窗期间先用本机改动数据渲染，
+           用户看到的始终是自己点过的状态，不再是云端旧数据。 */
+        data=pend.data;
+        baseSigs=d?moduleSigs(d):{};
         showWbModal({
           title:'⚠ 本机有尚未同步到云端的改动',
           html:'改动时间：<b>'+new Date(pend.ts).toLocaleString()+'</b><br>建议<b style="color:var(--green)">保留本机改动并上传云端</b>，防止丢失。<br><span style="color:var(--muted);font-size:12px">若选择放弃，系统会先自动导出一份本机改动备份到下载目录，再使用云端数据。</span>',
@@ -8821,8 +8836,8 @@ async function _wbBoot(){
             {label:'✅ 保留本机改动并上传云端（推荐）',primary:true,fn:async()=>{
               data=pend.data;localSave();
               baseSigs=d?moduleSigs(d):{};   /* 基线取云端：合并时只保留本地真正改过的模块 */
-              setStatus('dirty');
-              await pushGist(true);
+              setStatus('dirty');renderAll();
+              await pushGist(true);renderAll();
             }},
             {label:'放弃本机改动，使用云端（先自动导出备份）',fn:()=>{
               exportPendingBackup(pend);
