@@ -1916,9 +1916,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-26d';
+const APP_VER='2026-12-27a';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1077';
+const BUILD_TAG='26-12-1078';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2220,6 +2220,21 @@ function moduleSigs(o){const r={};if(!o||typeof o!=='object')return r;Object.key
 let baseSigs={};
 let pushInFlight=false,pushQueued=false,pushFailCount=0;
 let pushTimer=null;
+/* 1078 多标签页写入锁：写入租约 + BroadcastChannel 广播，杜绝旧标签页切后台时反推旧数据覆盖云端 */
+const LEASE_KEY='wb_factory_write_lease_v1';
+const TAB_ID=Math.random().toString(36).slice(2)+Date.now().toString(36);
+let remoteWriteTs=0;
+let syncChan=null;
+try{
+  if(typeof BroadcastChannel!=='undefined'){
+    syncChan=new BroadcastChannel('wb_factory_sync_v1');
+    syncChan.onmessage=e=>{if(e.data&&e.data.type==='pushed'&&e.data.tab!==TAB_ID)remoteWriteTs=Date.now()};
+  }
+}catch(e){}
+function leaseBusy(){try{const l=JSON.parse(localStorage.getItem(LEASE_KEY)||'null');return !!(l&&l.tab!==TAB_ID&&Date.now()-l.ts<12000)}catch(e){return false}}
+function takeLease(){try{localStorage.setItem(LEASE_KEY,JSON.stringify({tab:TAB_ID,ts:Date.now()}))}catch(e){}}
+function freeLease(){try{const l=JSON.parse(localStorage.getItem(LEASE_KEY)||'null');if(l&&l.tab===TAB_ID)localStorage.removeItem(LEASE_KEY)}catch(e){}}
+function broadcastPushed(){try{if(syncChan)syncChan.postMessage({type:'pushed',tab:TAB_ID,ts:Date.now()})}catch(e){}}
 /* 1076 同步强防护：自绘模态弹窗（不依赖 window.confirm/alert——浏览器对连续原生弹窗会静默抑制，
    1073 的 confirm 保护因此可能被浏览器自动按"取消"，导致本机改动被静默放弃；自绘弹窗绝不会被拦截） */
 function showWbModal(opts){
@@ -2317,13 +2332,17 @@ async function apiFetch(op,method,body){
     let j=null; try{j=await res.json()}catch(_){}
     return {ok:res.ok,status:res.status,json:async()=>j,error:j&&j.error};
   }
-  /* direct 原逻辑 */
+  /* 1078 根治：GitHub 更新 Gist 的官方方法只有 PATCH；旧代码对所有 op 传 POST，
+     GitHub 对 POST /gists/{id} 返回 200 却忽略 body 不落盘——造成「显示已同步、刷新必回退」。
+     现在所有写操作（op==='write'）在直连模式强制 PATCH，并解析 GitHub 错误消息。 */
+  const m=(op==='write')?'PATCH':(method||(body!==undefined?'PATCH':'GET'));
   const H={'Authorization':'token '+sync.token,'Accept':'application/vnd.github+json'};
   if(body!==undefined) H['Content-Type']='application/json';
-  const opt={method:method||(body!==undefined?'PATCH':'GET'),headers:H};
+  const opt={method:m,headers:H};
   if(body!==undefined) opt.body=typeof body==='string'?body:JSON.stringify(body);
   const res=await fetch('https://api.github.com/gists/'+sync.gistId,opt);
-  return {ok:res.ok,status:res.status,json:()=>res.json(),error:null};
+  let j=null; try{j=await res.json()}catch(_){}
+  return {ok:res.ok,status:res.status,json:async()=>j,error:j&&(j.message||j.error)};
 }
 async function pushGist(manual){
   if(!sync.enabled) return;
@@ -2332,6 +2351,13 @@ async function pushGist(manual){
   pushInFlight=true;
   const _t0=Date.now();
   try{
+    /* 1078 多标签写入锁：别的标签页持有写租约或刚广播写入时，禁止本页反推旧数据覆盖云端 */
+    if(leaseBusy()||(Date.now()-remoteWriteTs<15000&&hasPending())){
+      setStatus('dirty');
+      try{toast('另一个标签页刚更新云端，本页改动已暂存，请先刷新确认后再操作');}catch(_){}
+      return;
+    }
+    takeLease();
     /* 写入前先读云端：①防覆盖锁复用同一次读取；②按模块免覆盖合并，专治「旧 tasks 随邮件导入全量覆盖云端」 */
     const cloud=await gistRead().catch(()=>null);
     if(!await guardAgainstOverwrite(cloud)){pushQueued=false;return;}
@@ -2355,9 +2381,19 @@ async function pushGist(manual){
       console.warn('push blocked: payload too large',content.length);
       return;
     }
+    const signedBefore=moduleSigs(data);         /* 1078 写后回读基准：记录本次实际提交的各模块签名 */
     const res=await apiFetch('write','POST',{content:content});
     if(!res.ok)throw new Error((res.error?res.error+' ':'')+'HTTP '+res.status);
-    clearPending();                              /* 云端确认成功，才清除待同步标记 */
+    /* 1078 核心防线·写后回读确认：HTTP 200 不等于落盘（直连模式 POST 曾返回 200 却忽略 body）。
+       必须回读云端逐模块核对本次改动确实生效，才允许清 pending 与显示「已同步」。 */
+    const verified=await gistRead().catch(()=>null);
+    if(!verified)throw new Error('写入后回读云端失败，无法确认已落盘（改动仍暂存本机）');
+    const vs=moduleSigs(verified);
+    const changed=Object.keys(signedBefore).filter(k=>k.charAt(0)!=='_'&&signedBefore[k]!==(baseSigs[k]||''));
+    const mismatch=changed.filter(k=>vs[k]!==signedBefore[k]);
+    if(mismatch.length)throw new Error('写入返回成功但云端未落盘（模块 '+mismatch.slice(0,4).join(',')+' 未生效），改动已暂存本机，请点「一键切换安全代理重连」');
+    broadcastPushed();                           /* 通知其他标签页：云端已被本页更新，勿反推旧数据 */
+    clearPending();                              /* 云端回读确认成功，才清除待同步标记 */
     pushFailCount=0;
     baseSigs=moduleSigs(data);
     lastPush={ts:Date.now(),ok:true,err:null,ms:Date.now()-_t0};
@@ -2382,6 +2418,7 @@ async function pushGist(manual){
       if(pushFailCount===1) setTimeout(()=>{if(hasPending()&&sync.enabled&&!document.getElementById('wbModalLayer'))pushGist(false);},4000);
     }
   }finally{
+    freeLease();
     pushInFlight=false;
     if(pushQueued){pushQueued=false;setTimeout(()=>pushGist(false),0);}
   }
@@ -7913,7 +7950,7 @@ function renderSyncDiag(){
   const modeTxt=sync.mode==='proxy'?'安全代理（Cloudflare Worker）':'直连 GitHub';
   const okS='<b style="color:var(--green)">已填写 ✓</b>', noS='<b style="color:var(--red)">未填写</b>';
   const cfg=[
-    '连接模式：'+modeTxt,
+    '连接模式：'+modeTxt+(sync.mode!=='proxy'?' <b style="color:var(--red)">⚠ 旧直连模式，写入易假成功，建议一键切换安全代理</b>':''),
     sync.mode==='proxy'?('Worker 地址：'+(sync.workerUrl?esc(sync.workerUrl):noS)):('Gist ID：'+esc(sync.gistId||'未设置')),
     sync.mode==='proxy'?('访问口令：'+(sync.passcode?okS:noS)):('GitHub Token：'+(sync.token?okS:noS)),
     '本机待同步改动：'+(hasPending()?'<b style="color:#d97706">有（尚未确认写入云端，点「立即重试同步」补传）</b>':'无')
@@ -7921,11 +7958,41 @@ function renderSyncDiag(){
   let lp;
   if(lastPush.ts==null)lp='<div style="font-size:12px;color:var(--muted);margin:2px 0">上次推送：本页打开后还没有推送记录</div>';
   else lp='<div style="font-size:12px;margin:2px 0">上次推送：'+new Date(lastPush.ts).toLocaleString()+' · '
-    +(lastPush.ok?'<b style="color:var(--green)">✓ 成功</b>':'<b style="color:var(--red)">✗ 失败</b>')
+    +(lastPush.ok?'<b style="color:var(--green)">✓ 成功（已回读云端核对落盘）</b>':'<b style="color:var(--red)">✗ 失败</b>')
     +(lastPush.ms!=null?'（'+lastPush.ms+'ms）':'')
     +(lastPush.err?'<br><span style="color:var(--red)">原因：'+esc(lastPush.err)+'</span>':'')+'</div>';
-  el.innerHTML='<div style="font-weight:700;font-size:13px;margin-bottom:4px">🔍 同步诊断（写入不通时一按便知卡在哪）</div>'+cfg+lp+
-    '<div class="row" style="margin-top:6px"><button class="btn sm primary" onclick="testCloudWrite()">⚡ 发送测试写入</button><span style="font-size:11px;color:var(--muted)">原样写回云端，不动任何业务数据</span></div>';
+  const repair=(sync.mode!=='proxy'?'<div style="margin:4px 0 6px"><button class="btn sm primary" onclick="oneClickRepairSync()">🔧 一键切换安全代理重连（推荐）</button></div>':'');
+  el.innerHTML='<div style="font-weight:700;font-size:13px;margin-bottom:4px">🔍 同步诊断（写入不通时一按便知卡在哪）</div>'+repair+cfg+lp+
+    '<div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px"><button class="btn sm" onclick="testCloudWrite()">⚡ 发送测试写入</button><span style="font-size:11px;color:var(--muted)">测试写入原样写回云端，不动任何业务数据</span></div>';
+}
+/* 1078 配置自愈：一键从旧直连模式切换到安全代理，保留本机未同步改动并立即补传 */
+async function oneClickRepairSync(){
+  const worker='https://workbench-proxy.137293306.workers.dev';
+  const passcode='BJFZ2026';
+  const up=sync.uploadToken||'';
+  const pend=readPending();
+  const localTasks=(pend&&pend.data&&pend.data.tasks||data&&data.tasks||[]).length;
+  sync={enabled:true,mode:'proxy',workerUrl:worker,passcode:passcode,gistId:DEFAULT_GIST_ID,uploadToken:up};
+  _bakSync();
+  try{
+    const c=await gistRead();
+    if(!c)throw new Error('云端读取为空');
+    if(pend&&pend.data){
+      data=pend.data;localSave();renderAll();setStatus('dirty');
+      await pushGist(true);renderAll();
+    }else{
+      data=c;localSave();baseSigs=moduleSigs(c);renderAll();setStatus('synced');
+    }
+    renderSyncDiag();
+    toast('已切换安全代理并连接云端 ✓（本机 '+localTasks+' 条事项已保留）');
+  }catch(e){
+    sync.enabled=false;setStatus('error');renderSyncDiag();
+    showWbModal({
+      title:'⚠ 一键重连失败（本机数据已保留）',
+      html:'失败原因：<b style="color:var(--red)">'+esc(String(e.message||e))+'</b><br>本机 '+localTasks+' 条事项仍安全保留，可先导出备份后再重试。',
+      buttons:[{label:'知道了',primary:true,fn:()=>{}}]
+    });
+  }
 }
 function testCloudWrite(){toast('正在测试写入云端…');pushGist(true);}
 function closeSync(){document.getElementById('syncMask').classList.add('hidden')}
