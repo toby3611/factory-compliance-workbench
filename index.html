@@ -1916,9 +1916,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-27a';
+const APP_VER='2026-12-27b';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1078';
+const BUILD_TAG='26-12-1079';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -7984,9 +7984,11 @@ async function oneClickRepairSync(){
       data=c;localSave();baseSigs=moduleSigs(c);renderAll();setStatus('synced');
     }
     renderSyncDiag();
+    if(!document.getElementById('syncMask').classList.contains('hidden'))openSync();  /* 同步刷新弹窗模式/凭证/分享链接，避免旧直连表单残留 */
     toast('已切换安全代理并连接云端 ✓（本机 '+localTasks+' 条事项已保留）');
   }catch(e){
     sync.enabled=false;setStatus('error');renderSyncDiag();
+    if(!document.getElementById('syncMask').classList.contains('hidden'))openSync();
     showWbModal({
       title:'⚠ 一键重连失败（本机数据已保留）',
       html:'失败原因：<b style="color:var(--red)">'+esc(String(e.message||e))+'</b><br>本机 '+localTasks+' 条事项仍安全保留，可先导出备份后再重试。',
