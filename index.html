@@ -1920,9 +1920,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-28b';
+const APP_VER='2026-12-28c';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1082';
+const BUILD_TAG='26-12-1083';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2496,7 +2496,7 @@ async function loadFromCloud(manual){
   setStatus('syncing');
   try{
     const d=await gistRead();
-    if(d){data=d;localSave();baseSigs=moduleSigs(d);renderAll();setStatus('synced');if(manual)toast('已从云端刷新')}
+    if(d){data=d;localSave();baseSigs=moduleSigs(d);renderAll();setStatus('synced');if(manual)toast('已从云端刷新');maybeYearRoll();}
     else{setStatus('local')}
   }catch(e){setStatus('error');if(manual)toast('刷新失败：'+e.message)}
 }
@@ -2550,6 +2550,88 @@ function effectiveDue(t){
     if(dates.length) return dates[0];
   }
   return t.due||null;
+}
+
+/* ============ 1083 年度滚动：跨年自动检测月度排期与周期任务 ============
+   背景：monthly[12] 是按年排的 12 格（排期日期+打勾），周期任务靠静态 due 漂移。
+   跨年后①月度「进度 X/12」仍显示旧年完成度、旧日期全部失效；②周期任务 due 停在去年，
+   从今日待办消失。此函数启动时检测，弹自绘弹窗交黄总选择：归档旧年→重置新年排期。
+   归档存任务级 monthlyArchive[年份]，随云端同步保留，绝不删数据；重复调用幂等。 */
+let _yearRollShown=false;
+function _periodStepMonths(t){
+  const p=String(t.period||'').trim();
+  if(/周/.test(p))return 0;                 /* 按周：特殊处理按天加 */
+  if(/季|3个月/.test(p))return 3;
+  if(/6个月|半年/.test(p))return 6;
+  if(/3年/.test(p))return 36;
+  if(/2年/.test(p))return 24;
+  return 12;                                /* 年度/1年/月度/不定时等默认按年 */
+}
+function rollDueForward(t){
+  if(!t.due)return false;
+  let d=new Date(t.due+'T00:00:00');
+  if(isNaN(d))return false;
+  const today=new Date(todayStr()+'T00:00:00');
+  const stepM=_periodStepMonths(t);
+  const stepDays=stepM===0?7:0;
+  let guard=0;
+  while(d<=today&&guard++<60){
+    if(stepDays)d=new Date(d.getTime()+stepDays*864e5);
+    else d=new Date(d.getFullYear(),d.getMonth()+stepM,d.getDate());
+  }
+  if(d<=today)return false;
+  const pp=x=>String(x).padStart(2,'0');
+  t.due=d.getFullYear()+'-'+pp(d.getMonth()+1)+'-'+pp(d.getDate());
+  return true;
+}
+function maybeYearRoll(){
+  if(_yearRollShown)return;
+  const Y=String(new Date().getFullYear());
+  const today=todayStr();
+  /* ① 旧年月度排期：monthly 12格存在且 monthlyYear 落后于当前年（无标记视为 2026 首批）。
+     排除 cat=13 评级跟踪——其 monthly 存的是月度评级不是排期打勾，跨年不得清零。 */
+  const staleM=(data.tasks||[]).filter(t=>t.monthly&&t.monthly.length===12&&String(t.cat)!=='13'&&String(t.monthlyYear||'2026')<Y);
+  /* ② 失排期周期任务：无 monthly、属周期类、未完成、due 已过期 */
+  const staleP=(data.tasks||[]).filter(t=>!(t.monthly&&t.monthly.length===12)&&PERIOD_SUBS.has(t.sub)&&!t.done&&t.due&&t.due<today);
+  if(!staleM.length&&!staleP.length)return;
+  _yearRollShown=true;
+  const oldY=String(staleM[0]?String(staleM[0].monthlyYear||'2026'):'');
+  const mNames=staleM.slice(0,3).map(t=>esc((t.workDetail||t.title||'')+' ('+(CATSHORT[t.cat]||t.cat)+')')).join('<br>')||(staleM.length+' 条');
+  const pNames=staleP.slice(0,3).map(t=>esc((t.workDetail||t.title||'')+' · 逾期 '+(t.due||''))).join('<br>')||(staleP.length+' 条');
+  showWbModal({
+    title:'🎉 检测到年度切换（'+Y+' 年）',
+    html:'<div style="font-size:13px;line-height:1.9">'
+      +(staleM.length?'<b>① '+staleM.length+' 条月度排期任务</b>还停在 '+esc(oldY||'旧年度')+'：<br><span style="color:var(--muted);font-size:12px">'+mNames+(staleM.length>3?' 等':'')+'</span><br>重置后「进度 X/12」从 0 开始，旧年记录<b style="color:var(--green)">归档保留可查</b>。<br>':'')
+      +(staleP.length?'<b>② '+staleP.length+' 条周期任务</b>排期已过期：<br><span style="color:var(--muted);font-size:12px">'+pNames+(staleP.length>3?' 等':'')+'</span><br>按各自周期（周/季/半年/年）自动续排到未来。<br>':'')
+      +'</div>',
+    buttons:[
+      {label:'✅ 一键处理（归档旧年 + 重置月度 + 续排周期）',primary:true,fn:async()=>{
+        let mDone=0,pDone=0;
+        staleM.forEach(t=>{
+          const key=String(t.monthlyYear||'2026');
+          t.monthlyArchive=t.monthlyArchive||{};
+          if(!t.monthlyArchive[key])t.monthlyArchive[key]=t.monthly;  /* 幂等：不覆盖已有归档 */
+          t.monthly=new Array(12).fill('');
+          t.monthlyYear=Y;
+          mDone++;
+        });
+        staleP.forEach(t=>{if(rollDueForward(t))pDone++;});
+        localSave();renderAll();
+        toast('年度滚动完成：月度重置 '+mDone+' 条、周期续排 '+pDone+' 条，旧年记录已归档');
+        setStatus('dirty');
+        await pushGist(true);renderAll();
+      }},
+      {label:'🔧 仅续排周期任务，月度排期暂不动',fn:async()=>{
+        let pDone=0;
+        staleP.forEach(t=>{if(rollDueForward(t))pDone++;});
+        localSave();renderAll();
+        if(pDone)toast('已续排 '+pDone+' 条周期任务；月度排期保持旧年记录，下次启动仍会提醒');
+        else toast('没有可续排的周期任务');
+        if(pDone){setStatus('dirty');await pushGist(true);renderAll();}
+      }},
+      {label:'暂不处理（下次启动再提醒）',fn:()=>{toast('已跳过；旧排期保持原样，下次启动会再次提醒');}}
+    ]
+  });
 }
 
 /* ============ 今日待办：时间范围筛选 ============ */
@@ -8855,6 +8937,7 @@ async function _wbBoot(){
     syncAllAuthTaskDone();   // 1067：启动幂等补齐「实施计划已满但未勾完成」的认证任务开关
     hideLoginGate();
     renderAll();
+    maybeYearRoll();         // 1083：跨年检测（月度排期归档重置 + 周期任务续排），弹自绘窗交用户选择
   }else{
     showLoginGate();
   }
