@@ -202,6 +202,26 @@ input,select,textarea{font-family:inherit;font-size:14px;padding:8px 10px;border
 .mod-card-divider{height:1px;background:rgba(255,255,255,.2);margin:0 -20px}
 .mod-card.c-white .mod-card-divider,.mod-card.c-purple .mod-card-divider{background:var(--line)}
 
+/* ===== 1082 全局搜索 ===== */
+.gsearch{position:relative;margin-left:14px;flex:1;max-width:340px}
+.gsearch input{width:100%;height:32px;border:1px solid rgba(255,255,255,.35);border-radius:16px;background:rgba(255,255,255,.14);color:#fff;padding:0 14px 0 32px;font-size:12.5px;outline:none}
+.gsearch input::placeholder{color:rgba(255,255,255,.75)}
+.gsearch input:focus{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.6)}
+.gsearch .gs-ic{position:absolute;left:10px;top:8px;width:15px;height:15px;color:rgba(255,255,255,.85);pointer-events:none}
+.gs-drop{position:absolute;top:38px;left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.18);max-height:380px;overflow:auto;z-index:200}
+.gs-item{padding:9px 14px;border-bottom:1px solid #f1f5f9;cursor:pointer;display:flex;align-items:center;gap:8px}
+.gs-item:hover{background:#f0f6ff}
+.gs-item:last-child{border-bottom:none}
+.gs-mod{font-size:11px;font-weight:700;color:#fff;background:#2563eb;border-radius:6px;padding:1px 7px;flex:none}
+.gs-txt{font-size:12.5px;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gs-empty{padding:14px;font-size:12.5px;color:#94a3b8;text-align:center}
+.gs-hl{animation:gsHl 2.4s ease 1}
+@keyframes gsHl{0%,60%{background:#fef08a}100%{background:transparent}}
+/* ===== 1082 撤销条 ===== */
+.undo-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:74px;z-index:260;background:#1e293b;color:#fff;border-radius:12px;padding:10px 16px;font-size:13px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 28px rgba(15,23,42,.35)}
+.undo-bar button{background:#2563eb;border:none;color:#fff;font-weight:700;font-size:12.5px;border-radius:8px;padding:5px 12px;cursor:pointer}
+.undo-bar .ub-timer{color:#94a3b8;font-size:11.5px}
+
 /* ============ 今日待办卡 ============ */
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
 .card h2{font-size:15px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px}
@@ -1568,6 +1588,11 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
     </div>
   </div>
   <div class="actions">
+    <div class="gsearch hide-mobile" id="gsWrap">
+      <svg class="gs-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input id="gsInput" placeholder="搜索任务 / 备忘录…（Ctrl+K）" autocomplete="off" oninput="gsOnInput()" onfocus="gsOnInput()">
+      <div id="gsDrop" class="gs-drop" hidden></div>
+    </div>
     <span id="syncBadge" onclick="openSync()" style="font-size:12px;padding:5px 11px;border-radius:14px;background:rgba(255,255,255,.16);cursor:pointer;font-weight:600">⚠ 本地模式·未连云端</span>
     <button class="icon-btn hide-mobile" id="expBtn" title="导出备份"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg></button>
     <button class="icon-btn hide-mobile" id="impBtn" title="导入备份"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21V9m0 0l-4 4m4-4l4 4M5 3h14"/></svg></button>
@@ -1593,6 +1618,10 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
     <div id="sideCats"></div>
 
     <div class="sidebar-section">工具</div>
+    <div class="nav-item" data-view="trash" onclick="openTrash()">
+      <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>
+      <span>回收站 <span id="trashCount" style="font-size:11px;color:#94a3b8"></span></span>
+    </div>
     <div class="nav-item" data-view="report" onclick="showView('report')">
       <svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V10zM14 3v6h6M8 13h8M8 17h5"/></svg>
       <span>报告中心</span>
@@ -1891,9 +1920,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-28a';
+const APP_VER='2026-12-28b';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1081';
+const BUILD_TAG='26-12-1082';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2580,7 +2609,130 @@ function syncMemoStatus(t){
 function finish(id){const x=data.tasks.find(t=>t.id==id);if(x){x.done=true;syncMemoStatus(x);saveData();renderAll();if(currentSubCat)renderSubModule()}}
 
 function toggle(id){const x=data.tasks.find(t=>t.id==id);if(x){x.done=!x.done;syncMemoStatus(x);saveData();renderAll();if(currentSubCat)renderSubModule()}}
-function del(id){if(!confirm('删除该任务？'))return;data.tasks=data.tasks.filter(t=>t.id!=id);saveData();renderAll();if(currentSubCat)renderSubModule()}
+/* 1082 删除改为软删除：移入回收站（保留30天）+ 6秒撤销条，防手滑误删 */
+function del(id){
+  const idx=data.tasks.findIndex(t=>String(t.id)===String(id));
+  if(idx<0)return;
+  const rm=data.tasks.splice(idx,1)[0];
+  rm._trash={at:Date.now(),from:String(rm.cat)};
+  data.trash=data.trash||[];data.trash.unshift(rm);
+  saveData();renderAll();if(currentSubCat)renderSubModule();
+  renderTrashBadge();
+  showUndoBar(rm);
+}
+let _undoTimer=null;
+function showUndoBar(t){
+  const old=document.getElementById('undoBar');if(old)old.remove();
+  const b=document.createElement('div');b.className='undo-bar';b.id='undoBar';
+  b.innerHTML=`<span>🗑 已删除「${esc((t.workDetail||t.title||'').slice(0,18))}」· 已移入回收站（保留30天）</span><button onclick="undoLastDel()">撤销</button><span class="ub-timer" id="ubTimer">6s</span>`;
+  document.body.appendChild(b);
+  let sec=6;
+  _undoTimer=setInterval(()=>{sec--;const el=document.getElementById('ubTimer');if(el)el.textContent=sec+'s';if(sec<=0)closeUndoBar();},1000);
+}
+function closeUndoBar(){clearInterval(_undoTimer);_undoTimer=null;const b=document.getElementById('undoBar');if(b)b.remove()}
+function undoLastDel(){
+  closeUndoBar();
+  const idx=(data.trash||[]).findIndex(x=>x&&x._trash);
+  if(idx<0)return;
+  const t=data.trash.splice(idx,1)[0];
+  const back=Object.assign({},t);delete back._trash;
+  data.tasks.push(back);   /* 恢复到原位置成本高（排序会重算），push 后按模块既有排序规则展示 */
+  saveData();renderAll();if(currentSubCat)renderSubModule();
+  renderTrashBadge();
+  toast('✅ 已撤销删除：「'+(back.workDetail||back.title||'').slice(0,18)+'」');
+}
+function renderTrashBadge(){
+  const el=document.getElementById('trashCount');
+  if(el){const n=(data.trash||[]).length;el.textContent=n?('('+n+')'):'';}
+}
+/* ===== 1082 全局搜索：搜 tasks 事项/备注/担当等，点击直达模块并高亮该行 ===== */
+let _gsTimer=null;
+function gsOnInput(){
+  clearTimeout(_gsTimer);
+  _gsTimer=setTimeout(gsRender,130);
+}
+function gsRender(){
+  const inp=document.getElementById('gsInput'),drop=document.getElementById('gsDrop');
+  if(!inp||!drop)return;
+  const kw=(inp.value||'').trim().toLowerCase();
+  if(!kw){drop.hidden=true;drop.innerHTML='';return;}
+  const hits=[];
+  for(const t of data.tasks){
+    const txt=(t.workDetail||t.title||'');
+    const hay=(txt+' '+(t.note||'')+' '+(t.assigner||'')+' '+(t.org||'')+' '+(t.lead||'')+' '+(t.sub||'')).toLowerCase();
+    if(txt&&hay.indexOf(kw)>=0){
+      hits.push({id:t.id,cat:String(t.cat),txt:txt,sub:t.sub||''});
+      if(hits.length>=12)break;
+    }
+  }
+  drop.innerHTML=hits.length
+    ?hits.map(h=>`<div class="gs-item" onclick="gsGo('${h.id}','${h.cat}')"><span class="gs-mod">${esc(CATNAME[h.cat]||h.cat)}</span><span class="gs-txt">${esc(h.txt.slice(0,34))}${h.sub?' <span style="color:#94a3b8;font-size:11px">· '+esc(h.sub)+'</span>':''}</span></div>`).join('')
+    :'<div class="gs-empty">没有匹配的条目（当前搜索范围：12 个业务模块的任务）</div>';
+  drop.hidden=false;
+}
+function gsGo(id,cat){
+  const inp=document.getElementById('gsInput'),drop=document.getElementById('gsDrop');
+  if(inp)inp.value='';if(drop){drop.hidden=true;drop.innerHTML='';}
+  openSubModule(cat);
+  setTimeout(()=>{
+    const tr=document.querySelector('tr[data-tid="'+id+'"]');
+    if(tr){
+      tr.scrollIntoView({behavior:'smooth',block:'center'});
+      tr.classList.remove('gs-hl');void tr.offsetWidth;tr.classList.add('gs-hl');
+    }
+  },350);
+}
+/* Ctrl+K 唤起搜索；点击页面其他区域收起下拉 */
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+    e.preventDefault();
+    const inp=document.getElementById('gsInput');
+    if(inp){inp.focus();inp.select();}
+  }
+  if(e.key==='Escape'){const d=document.getElementById('gsDrop');if(d)d.hidden=true;}
+});
+document.addEventListener('click',e=>{
+  const w=document.getElementById('gsWrap');
+  if(w&&!w.contains(e.target)){const d=document.getElementById('gsDrop');if(d)d.hidden=true;}
+});
+/* 回收站弹窗：恢复 / 彻底删除 */
+function openTrash(){
+  const list=(data.trash||[]).filter(x=>x&&x._trash);
+  if(!list.length){showWbModal({title:'♻ 回收站',html:'<div style="color:var(--muted);text-align:center;padding:10px 0">回收站是空的<br><span style="font-size:12px">删除的条目会在这里保留 30 天，可随时恢复</span></div>',buttons:[{label:'知道了',primary:true,fn:()=>{}}]});return;}
+  const CATNAME2=Object.fromEntries(CATS.map(c=>[c.id,c.name]));
+  const rows=list.map(t=>{
+    const d=new Date(t._trash.at);
+    return `<div style="display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:1px solid var(--line)">
+      <span class="gs-mod" style="background:${t._trash.from==='12'?'#a855f7':'#2563eb'}">${esc(CATNAME2[t._trash.from]||t._trash.from)}</span>
+      <span style="flex:1;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((t.workDetail||t.title||'').slice(0,30))}</span>
+      <span style="font-size:11px;color:var(--muted);flex:none">${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}</span>
+      <button class="btn sm primary" onclick="trashRestore('${t.id}')">恢复</button>
+      <button class="btn sm" style="color:var(--red);border-color:var(--red)" onclick="trashPurge('${t.id}')">彻底删除</button>
+    </div>`;
+  }).join('');
+  showWbModal({title:'♻ 回收站（'+list.length+' 条 · 30天后自动清除）',html:rows,buttons:[{label:'关闭',primary:true,fn:()=>{}}]});
+}
+function trashRestore(id){
+  const idx=(data.trash||[]).findIndex(x=>x&&x._trash&&String(x.id)===String(id));
+  if(idx<0)return;
+  const t=data.trash.splice(idx,1)[0];
+  const back=Object.assign({},t);delete back._trash;
+  data.tasks.push(back);
+  saveData();renderAll();if(currentSubCat)renderSubModule();
+  renderTrashBadge();openTrash();
+  toast('✅ 已恢复：「'+(back.workDetail||back.title||'').slice(0,18)+'」');
+}
+function trashPurge(id){
+  const t=(data.trash||[]).find(x=>x&&x._trash&&String(x.id)===String(id));
+  if(!t)return;
+  showWbModal({title:'⚠ 彻底删除',html:'将永久删除「<b>'+esc((t.workDetail||t.title||'').slice(0,20))+'</b>」，不可恢复。确定吗？',buttons:[
+    {label:'取消',fn:()=>{}},
+    {label:'🗑 确认彻底删除',primary:true,fn:()=>{
+      data.trash=(data.trash||[]).filter(x=>!(x&&x._trash&&String(x.id)===String(id)));
+      saveData();renderTrashBadge();openTrash();toast('已彻底删除');
+    }}
+  ]});
+}
 /* 表格操作列「✓/○ 标记完成」：此前只有 onclick 调用、缺函数定义（点击会报 JS 错），现补齐 */
 function toggleTaskDone(id){
   const t=data.tasks.find(x=>String(x.id)===String(id));
@@ -3585,7 +3737,7 @@ function renderModuleTableHTML(){
       }
       return `<td>—</td>`;
     }).join('');
-    return `<tr class="${doneCls}" onclick="openModuleEdit(${t.id})" title="单击编辑详情">
+    return `<tr data-tid="${t.id}" class="${doneCls}" onclick="openModuleEdit(${t.id})" title="单击编辑详情">
       ${tdHTML}
       <td class="td-ops" onclick="event.stopPropagation()">
         <button title="${t.done?'标记未完成':'标记完成'}" onclick="toggleTaskDone(${t.id})" style="${t.done?'color:var(--green)':'color:var(--muted)'}">${t.done?'✓':'○'}</button>
@@ -7717,7 +7869,7 @@ function renderSyncDiag(){
     +(lastPush.err?'<br><span style="color:var(--red)">原因：'+esc(lastPush.err)+'</span>':'')+'</div>';
   const repair=(sync.mode!=='proxy'?'<div style="margin:4px 0 6px"><button class="btn sm primary" onclick="oneClickRepairSync()">🔧 一键切换安全代理重连（推荐）</button></div>':'');
   el.innerHTML='<div style="font-weight:700;font-size:13px;margin-bottom:4px">🔍 同步诊断（写入不通时一按便知卡在哪）</div>'+repair+cfg+lp+
-    '<div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px"><button class="btn sm" onclick="testCloudWrite()">⚡ 发送测试写入</button><span style="font-size:11px;color:var(--muted)">测试写入原样写回云端，不动任何业务数据</span></div>';
+    '<div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px"><button class="btn sm" onclick="testCloudWrite()">⚡ 发送测试写入</button><button class="btn sm primary" onclick="document.getElementById(\'expBtn\').click()">⬇ 导出全部数据备份</button><span style="font-size:11px;color:var(--muted)">备份文件下载到本机（含云端连接信息）</span></div>';
 }
 /* 1078 配置自愈：一键从旧直连模式切换到安全代理，保留本机未同步改动并立即补传 */
 async function oneClickRepairSync(){
@@ -7825,7 +7977,7 @@ function disconnectSync(){
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}
 function scrollToToday(){const el=document.getElementById('todayCard');if(el)el.scrollIntoView({behavior:'smooth',block:'start'})}
 function aiHelp(){toast('AI 助手已就绪 · 在 WorkBuddy 对话中让我帮你')}
-function renderAll(){const vt=document.getElementById('verTag');if(vt)vt.textContent='v'+APP_VER;normalizeData();renderSideCats();renderModuleGrid();renderCards();renderToday();renderMetrics();renderKB();renderMemos();if(document.getElementById('view-cert').classList.contains('active'))renderCerts()}
+function renderAll(){const vt=document.getElementById('verTag');if(vt)vt.textContent='v'+APP_VER;normalizeData();renderSideCats();renderModuleGrid();renderCards();renderToday();renderMetrics();renderKB();renderMemos();if(document.getElementById('view-cert').classList.contains('active'))renderCerts();renderTrashBadge()}
 
 /* ============ 侧栏业务模块（从 CATS 动态生成 11 大类） ============ */
 function renderSideCats(){
@@ -7885,6 +8037,14 @@ function normalizeData(){
   }
   if(!Array.isArray(data.certs))data.certs=[];
   if(!Array.isArray(data.auths))data.auths=defaultAuths();
+  /* 1082 回收站：初始化 + 30 天自动清理（超期条目启动时永久移除） */
+  if(!Array.isArray(data.trash))data.trash=[];
+  const _trashKeep=Date.now()-30*864e5;
+  const _trashBefore=data.trash.length;
+  data.trash=data.trash.filter(x=>x&&x._trash&&x._trash.at>_trashKeep);
+  if(data.trash.length!==_trashBefore){ /* 清理超期回收站条目后回写，防每次启动重复计算 */
+    try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}
+  }
   (data.auths||[]).forEach(a=>{ if(!Array.isArray(a.phases)) a.phases=defaultPhases(); });
   // 验厂（cat=2）任务注入 4 阶段默认模板；会员会费（cat=8）任务注入「确认合同/款项」1 阶段
   if(Array.isArray(data.tasks))(data.tasks||[]).forEach(t=>{
@@ -8484,7 +8644,8 @@ document.getElementById('expBtn').addEventListener('click',()=>{
     ?{enabled:true,mode:'proxy',workerUrl:sync.workerUrl||'',passcode:sync.passcode||'',gistId:sync.gistId,uploadToken:sync.uploadToken||''}
     :{enabled:true,mode:'direct',gistId:sync.gistId,token:sync.token,uploadToken:sync.uploadToken||''}):null});
   const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='综合工作台备份.json';a.click();
+  const _n=new Date(),_p=x=>String(x).padStart(2,'0');
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='综合工作台备份_'+_n.getFullYear()+_p(_n.getMonth()+1)+_p(_n.getDate())+'_'+_p(_n.getHours())+_p(_n.getMinutes())+'.json';a.click();
 });
 document.getElementById('impBtn').addEventListener('click',()=>document.getElementById('impFile').click());
 document.getElementById('impFile').addEventListener('change',e=>{
