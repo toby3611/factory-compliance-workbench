@@ -1289,8 +1289,6 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 .dash2-kpi-x{font-size:11px;color:var(--d2-dim);margin-top:3px}
 .dash2-kpi-x b{color:var(--d2-sub);font-weight:600}
 .dash2-kpi-ico{width:52px;height:52px;opacity:.16;flex:none}
-.dash2-kpi-mini{position:absolute;right:18px;bottom:12px;display:flex;align-items:flex-end;gap:3px;height:24px}
-.dash2-kpi-mini i{width:4px;border-radius:2px 2px 0 0;background:var(--d2-kc);opacity:.5;display:block}
 
 /* 主区 */
 .dash2-main{flex:1;display:grid;grid-template-columns:326px 1fr 326px;gap:16px;margin-top:14px;min-height:0}
@@ -1920,9 +1918,9 @@ body:has(main.main.dash2-mode) .fab-wrap:hover{opacity:1}
 
 <script>
 /* 工作台构建版本号（显示在顶栏，用于核对是否加载到最新版，避免 CDN 缓存误判） */
-const APP_VER='2026-12-28c';
+const APP_VER='2026-12-28d';
 // 用户可见构建版本号（YY-MM-XXXX 自增），每次优化推送 +1
-const BUILD_TAG='26-12-1083';
+const BUILD_TAG='26-12-1084';
 /* ============ 11 大类（按图 1 重分类）+ 子功能 ============ */
 const CATS=[
   {id:'12',name:'工作备忘录',color:'c-purple',short:'工作备忘录',
@@ -2989,6 +2987,29 @@ function renderDashboard(){
   const tasks=data.tasks||[];
   const total=tasks.length;
   const done=tasks.filter(x=>x.done).length;
+  /* 1084 每日快照：真实完成率趋势的数据源。同天更新当天值，保留最近一年。 */
+  try{
+    if(!Array.isArray(data.snaps))data.snaps=[];
+    const _last=data.snaps[data.snaps.length-1];
+    if(_last&&_last.d===t){_last.done=done;_last.total=total;}
+    else data.snaps.push({d:t,done:done,total:total});
+    if(data.snaps.length>400)data.snaps=data.snaps.slice(-365);
+  }catch(e){}
+  /* 1084 真实趋势：最近 30 天完成率折线（数据源=每日快照，积累不足时显示提示） */
+  const snaps=(data.snaps||[]).slice(-30);
+  let trendHtml;
+  if(snaps.length>=2){
+    const TW=96,TH=22;
+    const pts=snaps.map((s,i)=>{
+      const rate=s.total?Math.min(1,s.done/s.total):0;
+      return [(snaps.length===1?TW:i*(TW/(snaps.length-1))), (TH-2-rate*(TH-5)).toFixed(1)];
+    });
+    const poly=pts.map(p=>p[0].toFixed(1)+','+p[1]).join(' ');
+    const lastPt=pts[pts.length-1];
+    trendHtml=`<svg width="96" height="22" viewBox="0 0 96 22"><polyline points="${poly}" fill="none" stroke="#2DD4A7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/><circle cx="${lastPt[0].toFixed(1)}" cy="${lastPt[1]}" r="2.6" fill="#2DD4A7"/></svg>`;
+  }else{
+    trendHtml=`<span style="font-size:11px;color:rgba(255,255,255,.55)">趋势数据积累中（第 ${snaps.length}/2 天）</span>`;
+  }
   // 逾期：用原始 due 判定（effectiveDue 会把静态 due 漂到下一周期，污染「真·逾期」）
   const overdue=tasks.filter(x=>!x.done && !PERIOD_SUBS.has(x.sub) && x.due && x.due<t).length;
   const win=fmtDate(new Date(Date.now()+60*864e5));
@@ -3008,9 +3029,9 @@ function renderDashboard(){
     const d=it.filter(x=>x.done).length;
     return {name:c.short||c.name,total:it.length,done:d,pct:it.length?Math.round(d/it.length*100):0};
   });
-  // 担当分布 Top5
+  // 担当分布 Top5 —— 1084 改在办口径：只统计未完成任务（含已完成的历史任务不算工作量）
   const leadMap={};
-  tasks.forEach(x=>{const l=(x.lead||'(未分配)').trim();if(l)leadMap[l]=(leadMap[l]||0)+1;});
+  tasks.forEach(x=>{if(!x.done){const l=(x.lead||'(未分配)').trim();if(l)leadMap[l]=(leadMap[l]||0)+1;}});
   const leads=Object.entries(leadMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const leadMax=leads.length?leads[0][1]:1;
   // 证书倒计时（最近 6 张）
@@ -3035,12 +3056,13 @@ function renderDashboard(){
     clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     cert:'<path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z"/>'
   };
+  /* 1084：删除原 KPI 装饰性迷你柱（硬编码假数据会误导看屏的人，且无信息量） */
   const kpis=[
-    {l:'任务总数',n:total,x:'全模块汇总',c:'#4EA8FF',i:'all',bars:[12,15,13,17,16,19,18,21]},
-    {l:'已完成',n:done,x:'占比 <b>'+pct+'%</b>',c:'#2DD4A7',i:'ok',bars:[6,8,9,11,12,13,15,19]},
-    {l:'已逾期',n:overdue,x:'需优先处理',c:'#FF5F6D',i:'warn',bars:[9,11,10,13,12,14,15,17]},
-    {l:'临期 60 天',n:near,x:'即将到期',c:'#F5A524',i:'clock',bars:[3,4,3,5,4,5,5,5]},
-    {l:'证书数',n:(data.certs||[]).length,x:'证书库在册',c:'#9B8CFF',i:'cert',bars:[7,7,8,8,9,9,9,9]}
+    {l:'任务总数',n:total,x:'在办 <b>'+(total-done)+'</b> · 已完成 '+done,c:'#4EA8FF',i:'all'},
+    {l:'已完成',n:done,x:'占比 <b>'+pct+'%</b>',c:'#2DD4A7',i:'ok'},
+    {l:'已逾期',n:overdue,x:'需优先处理',c:'#FF5F6D',i:'warn'},
+    {l:'临期 60 天',n:near,x:'即将到期',c:'#F5A524',i:'clock'},
+    {l:'证书数',n:(data.certs||[]).length,x:'证书库在册',c:'#9B8CFF',i:'cert'}
   ];
   const now=new Date(), wk=['日','一','二','三','四','五','六'];
   const pp=x=>String(x).padStart(2,'0');
@@ -3063,13 +3085,10 @@ function renderDashboard(){
     </div>
 
     <div class="dash2-kpis">
-      ${kpis.map(k=>{const mx=Math.max.apply(null,k.bars);return `
+      ${kpis.map(k=>{return `
         <div class="dash2-kpi" style="--d2-kc:${k.c}">
           <div><div class="dash2-kpi-l">${k.l}</div><div class="dash2-kpi-n">${k.n}</div><div class="dash2-kpi-x">${k.x}</div></div>
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
-            <svg class="dash2-kpi-ico" viewBox="0 0 24 24" fill="none" stroke="${k.c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICO[k.i]}</svg>
-            <div class="dash2-kpi-mini">${k.bars.map(v=>'<i style="height:'+Math.round(v/mx*24)+'px"></i>').join('')}</div>
-          </div>
+          <svg class="dash2-kpi-ico" viewBox="0 0 24 24" fill="none" stroke="${k.c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICO[k.i]}</svg>
         </div>`;}).join('')}
     </div>
 
@@ -3093,7 +3112,7 @@ function renderDashboard(){
       <div class="dash2-hero">
         <div class="dash2-hero-h">
           <div class="dash2-hero-t">任务总览 · 完成分布</div>
-          <div class="dash2-hero-spark"><span>完成率趋势</span><svg width="96" height="22" viewBox="0 0 96 22"><polyline points="0,18 12,16 24,17 36,13 48,14 60,10 72,9 84,5 96,3" fill="none" stroke="#2DD4A7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/><circle cx="96" cy="3" r="2.6" fill="#2DD4A7"/></svg></div>
+          <div class="dash2-hero-spark"><span>完成率趋势（近 30 天）</span>${trendHtml}</div>
         </div>
         <div class="dash2-hero-stage">
           <div class="dash2-ring-wrap">
@@ -3127,9 +3146,9 @@ function renderDashboard(){
           </div>
         </div>
         <div class="dash2-card" style="flex:1">
-          <div class="dash2-c-h"><div class="dash2-c-t">担当工作量分布</div><div class="dash2-c-x">Top ${leads.length}</div></div>
+          <div class="dash2-c-h"><div class="dash2-c-t">担当工作量分布</div><div class="dash2-c-x">在办任务 · Top ${leads.length}</div></div>
           <div class="dash2-c-body">
-            ${leads.map(([n,v],i)=>`<div class="dash2-lead"><span class="dash2-lead-r ${i===0?'top':''}">${i+1}</span><span class="dash2-lead-n" title="${esc(n)}">${esc(n)}</span><div class="dash2-lead-tr"><div class="dash2-lead-fi" style="width:${Math.round(v/leadMax*100)}%;background:${i===0?'linear-gradient(90deg,#D98A12,#F5A524)':'linear-gradient(90deg,#2F7FD0,#4EA8FF)'}"></div></div><span class="dash2-lead-s">${v} <span style="opacity:.55">${total?Math.round(v/total*100):0}%</span></span></div>`).join('')}
+            ${leads.map(([n,v],i)=>`<div class="dash2-lead"><span class="dash2-lead-r ${i===0?'top':''}">${i+1}</span><span class="dash2-lead-n" title="${esc(n)}">${esc(n)}</span><div class="dash2-lead-tr"><div class="dash2-lead-fi" style="width:${Math.round(v/leadMax*100)}%;background:${i===0?'linear-gradient(90deg,#D98A12,#F5A524)':'linear-gradient(90deg,#2F7FD0,#4EA8FF)'}"></div></div><span class="dash2-lead-s">${v} <span style="opacity:.55">${(total-done)?Math.round(v/(total-done)*100):0}%</span></span></div>`).join('')}
           </div>
         </div>
       </div>
